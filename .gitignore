@@ -39,6 +39,7 @@ out/
 ### Environment & local secrets ###
 .env
 .env.*
+!.env.example
 application-local.properties
 
 ### Logs ###
