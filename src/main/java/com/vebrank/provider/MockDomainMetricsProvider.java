@@ -84,7 +84,19 @@ public class MockDomainMetricsProvider implements DomainMetricsProvider {
             new KeywordTemplate("{brand} migration guide", "/guides/migration"),
             new KeywordTemplate("{brand} faq", "/faq"),
             new KeywordTemplate("{brand} community", "/community"),
-            new KeywordTemplate("{brand} contact", "/contact")
+            new KeywordTemplate("{brand} contact", "/contact"),
+            new KeywordTemplate("payment processing api", "/docs/api"),
+            new KeywordTemplate("online checkout platform", "/solutions/checkout"),
+            new KeywordTemplate("subscription billing software", "/pricing"),
+            new KeywordTemplate("developer documentation", "/docs"),
+            new KeywordTemplate("enterprise security compliance", "/security"),
+            new KeywordTemplate("webhook integration guide", "/docs/webhooks"),
+            new KeywordTemplate("rest api authentication", "/docs/auth"),
+            new KeywordTemplate("analytics dashboard tools", "/analytics"),
+            new KeywordTemplate("customer portal login", "/login"),
+            new KeywordTemplate("cloud platform status", "/status"),
+            new KeywordTemplate("automated workflow builder", "/solutions/automation"),
+            new KeywordTemplate("saas billing integration", "/integrations")
     );
 
     @Override

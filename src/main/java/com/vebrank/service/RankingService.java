@@ -83,6 +83,16 @@ public class RankingService {
             return DomainOverviewResponse.from(cachedSnapshot.get(), normalizedHost, true);
         }
 
+        return captureAndPersistSnapshot(domain, normalizedHost);
+    }
+
+    public DomainOverviewResponse forceRefresh(String normalizedHost) {
+        String normalized = DomainNormalizer.normalize(normalizedHost);
+        Domain domain = findOrCreateDomain(normalized);
+        return captureAndPersistSnapshot(domain, normalized);
+    }
+
+    private DomainOverviewResponse captureAndPersistSnapshot(Domain domain, String normalizedHost) {
         DomainMetricsResult metrics = domainMetricsProvider.fetchMetrics(normalizedHost);
         String trafficSourcesJson = serializeTrafficSources(metrics);
 

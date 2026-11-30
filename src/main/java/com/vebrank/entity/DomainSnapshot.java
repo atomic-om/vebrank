@@ -2,7 +2,6 @@ package com.vebrank.entity;
 
 import jakarta.persistence.*;
 import lombok.*;
-import org.hibernate.annotations.CreationTimestamp;
 
 import java.time.Instant;
 
@@ -26,7 +25,6 @@ public class DomainSnapshot {
     @JoinColumn(name = "domain_id", nullable = false)
     private Domain domain;
 
-    @CreationTimestamp
     @Column(name = "captured_at", nullable = false, updatable = false)
     private Instant capturedAt;
 
@@ -50,4 +48,11 @@ public class DomainSnapshot {
 
     @Column(name = "traffic_sources_json", columnDefinition = "TEXT")
     private String trafficSourcesJson;
+
+    @PrePersist
+    protected void onCreate() {
+        if (capturedAt == null) {
+            capturedAt = Instant.now();
+        }
+    }
 }
