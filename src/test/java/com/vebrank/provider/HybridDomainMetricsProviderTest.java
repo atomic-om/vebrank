@@ -171,11 +171,11 @@ class HybridDomainMetricsProviderTest {
         );
         DomainMetricsResult baseline = mockProvider.fetchMetrics(HOST);
 
-        when(openPageRankClient.fetch(HOST)).thenAnswer(inv -> {
+        lenient().when(openPageRankClient.fetch(HOST)).thenAnswer(inv -> {
             Thread.sleep(500L);
             return Optional.of(new OpenPageRankResult(9.0, 10L));
         });
-        when(pageSpeedClient.fetch(HOST)).thenAnswer(inv -> {
+        lenient().when(pageSpeedClient.fetch(HOST)).thenAnswer(inv -> {
             Thread.sleep(500L);
             return Optional.of(new PageSpeedResult(95, 90));
         });
