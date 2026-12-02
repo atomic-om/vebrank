@@ -2,8 +2,7 @@ package com.vebrank.provider.client;
 
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.vebrank.provider.ProviderProperties;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
@@ -13,10 +12,9 @@ import java.util.Optional;
 /**
  * Client for fetching desktop SEO and performance scores from Google PageSpeed Insights v5.
  */
+@Slf4j
 @Component
 public class PageSpeedClient {
-
-    private static final Logger log = LoggerFactory.getLogger(PageSpeedClient.class);
 
     private final RestClient restClient;
     private final String apiKey;

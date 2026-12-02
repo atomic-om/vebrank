@@ -2,8 +2,7 @@ package com.vebrank.provider.client;
 
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.vebrank.provider.ProviderProperties;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
@@ -15,10 +14,10 @@ import java.util.Optional;
 /**
  * Client for fetching domain trust and global rank from the Open PageRank API.
  */
+@Slf4j
 @Component
 public class OpenPageRankClient {
 
-    private static final Logger log = LoggerFactory.getLogger(OpenPageRankClient.class);
     private static final String API_KEY_HEADER = "API-OPR";
 
     private final RestClient restClient;

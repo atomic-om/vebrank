@@ -5,8 +5,7 @@ import com.vebrank.provider.client.OpenPageRankClient;
 import com.vebrank.provider.client.OpenPageRankResult;
 import com.vebrank.provider.client.PageSpeedClient;
 import com.vebrank.provider.client.PageSpeedResult;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Primary;
 import org.springframework.stereotype.Component;
@@ -27,11 +26,11 @@ import java.util.concurrent.TimeoutException;
  * baseline concurrently with live Open PageRank and Google PageSpeed Insights
  * metrics (in {@code hybrid} mode).
  */
+@Slf4j
 @Component
 @Primary
 public class HybridDomainMetricsProvider implements DomainMetricsProvider {
 
-    private static final Logger log = LoggerFactory.getLogger(HybridDomainMetricsProvider.class);
     private static final Executor DEFAULT_EXECUTOR = Executors.newVirtualThreadPerTaskExecutor();
 
     private final MockDomainMetricsProvider mockProvider;
