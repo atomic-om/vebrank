@@ -1,0 +1,958 @@
+import {
+    analyzeDomain,
+    clearSession,
+    compareDomains,
+    createReport,
+    deleteReport,
+    getKeywordRankings,
+    getReportHistory,
+    getTrafficSources,
+    getUserEmail,
+    isAuthenticated,
+    listReports,
+    login,
+    refreshReport,
+    register,
+    saveSession,
+    setUnauthorizedHandler,
+} from './api.js';
+import { refreshChartsTheme, renderChannelChart, renderHistoryChart } from './charts.js';
+
+const THEME_KEY = 'vebrank_theme';
+
+const state = {
+    activeView: 'analyzer',
+    currentDomain: null,
+    keywordPage: 0,
+    keywordTotalPages: 0,
+    keywordTotalElements: 0,
+    currentKeywords: [],
+    reports: [],
+};
+
+const els = {
+    navTabs: document.getElementById('navTabs'),
+    themeToggleBtn: document.getElementById('themeToggleBtn'),
+    userSessionBar: document.getElementById('userSessionBar'),
+    userEmailBadge: document.getElementById('userEmailBadge'),
+    logoutBtn: document.getElementById('logoutBtn'),
+    toastContainer: document.getElementById('toastContainer'),
+
+    authView: document.getElementById('authView'),
+    authFeedback: document.getElementById('authFeedback'),
+    loginForm: document.getElementById('loginForm'),
+    loginEmail: document.getElementById('loginEmail'),
+    loginPassword: document.getElementById('loginPassword'),
+    loginSubmitBtn: document.getElementById('loginSubmitBtn'),
+    registerForm: document.getElementById('registerForm'),
+    registerEmail: document.getElementById('registerEmail'),
+    registerPassword: document.getElementById('registerPassword'),
+    registerSubmitBtn: document.getElementById('registerSubmitBtn'),
+
+    analyzerView: document.getElementById('analyzerView'),
+    analyzeForm: document.getElementById('analyzeForm'),
+    analyzeDomainInput: document.getElementById('analyzeDomainInput'),
+    analyzeSubmitBtn: document.getElementById('analyzeSubmitBtn'),
+    analyzerSkeleton: document.getElementById('analyzerSkeleton'),
+    analyzerEmptyState: document.getElementById('analyzerEmptyState'),
+    analyzerContent: document.getElementById('analyzerContent'),
+    analyzerDomainTitle: document.getElementById('analyzerDomainTitle'),
+    analyzerCacheBadge: document.getElementById('analyzerCacheBadge'),
+    analyzerTimestamp: document.getElementById('analyzerTimestamp'),
+    trackInWatchlistBtn: document.getElementById('trackInWatchlistBtn'),
+    analyzerMetricsGrid: document.getElementById('analyzerMetricsGrid'),
+    channelChartBox: document.getElementById('channelChartBox'),
+    channelChartCanvas: document.getElementById('channelChartCanvas'),
+    channelEmptyState: document.getElementById('channelEmptyState'),
+    countryBarsContainer: document.getElementById('countryBarsContainer'),
+    keywordSearchInput: document.getElementById('keywordSearchInput'),
+    exportCsvBtn: document.getElementById('exportCsvBtn'),
+    keywordsFilterForm: document.getElementById('keywordsFilterForm'),
+    minPosInput: document.getElementById('minPosInput'),
+    maxPosInput: document.getElementById('maxPosInput'),
+    pageSizeSelect: document.getElementById('pageSizeSelect'),
+    sortSelect: document.getElementById('sortSelect'),
+    applyKeywordFilterBtn: document.getElementById('applyKeywordFilterBtn'),
+    keywordsTableBody: document.getElementById('keywordsTableBody'),
+    keywordsPaginationInfo: document.getElementById('keywordsPaginationInfo'),
+    prevPageBtn: document.getElementById('prevPageBtn'),
+    nextPageBtn: document.getElementById('nextPageBtn'),
+    pageNumberBadge: document.getElementById('pageNumberBadge'),
+
+    watchlistView: document.getElementById('watchlistView'),
+    createReportForm: document.getElementById('createReportForm'),
+    reportDomainInput: document.getElementById('reportDomainInput'),
+    reportLabelInput: document.getElementById('reportLabelInput'),
+    createReportBtn: document.getElementById('createReportBtn'),
+    watchlistSkeleton: document.getElementById('watchlistSkeleton'),
+    watchlistContainer: document.getElementById('watchlistContainer'),
+    historyPanel: document.getElementById('historyPanel'),
+    historyDomainTitle: document.getElementById('historyDomainTitle'),
+    closeHistoryBtn: document.getElementById('closeHistoryBtn'),
+    historyChartBox: document.getElementById('historyChartBox'),
+    historyChartCanvas: document.getElementById('historyChartCanvas'),
+    historyEmptyState: document.getElementById('historyEmptyState'),
+
+    compareView: document.getElementById('compareView'),
+    compareForm: document.getElementById('compareForm'),
+    compareDomain1: document.getElementById('compareDomain1'),
+    compareDomain2: document.getElementById('compareDomain2'),
+    compareDomain3: document.getElementById('compareDomain3'),
+    compareSubmitBtn: document.getElementById('compareSubmitBtn'),
+    compareSkeleton: document.getElementById('compareSkeleton'),
+    compareEmptyState: document.getElementById('compareEmptyState'),
+    compareResults: document.getElementById('compareResults'),
+    compareOverviewGrid: document.getElementById('compareOverviewGrid'),
+    sharedKeywordsHead: document.getElementById('sharedKeywordsHead'),
+    sharedKeywordsBody: document.getElementById('sharedKeywordsBody'),
+    keywordGapsBody: document.getElementById('keywordGapsBody'),
+};
+
+function escapeHtml(value) {
+    if (value === null || value === undefined) {
+        return '';
+    }
+    return String(value)
+        .replaceAll('&', '&amp;')
+        .replaceAll('<', '&lt;')
+        .replaceAll('>', '&gt;')
+        .replaceAll('"', '&quot;')
+        .replaceAll("'", '&#39;');
+}
+
+function safeHttpUrl(rawUrl) {
+    if (!rawUrl || typeof rawUrl !== 'string') {
+        return null;
+    }
+    try {
+        const parsed = new URL(rawUrl);
+        if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+            return parsed.toString();
+        }
+    } catch {
+        return null;
+    }
+    return null;
+}
+
+function formatNumber(value) {
+    if (value === null || value === undefined || Number.isNaN(Number(value))) {
+        return 'N/A';
+    }
+    return Number(value).toLocaleString();
+}
+
+function formatTimestamp(isoString) {
+    if (!isoString) {
+        return 'N/A';
+    }
+    const date = new Date(isoString);
+    return Number.isNaN(date.getTime()) ? escapeHtml(isoString) : date.toLocaleString();
+}
+
+function applyTheme(theme) {
+    const normalized = theme === 'dark' ? 'dark' : 'light';
+    if (normalized === 'dark') {
+        document.documentElement.setAttribute('data-theme', 'dark');
+        els.themeToggleBtn.textContent = 'Light Mode';
+    } else {
+        document.documentElement.removeAttribute('data-theme');
+        els.themeToggleBtn.textContent = 'Dark Mode';
+    }
+    localStorage.setItem(THEME_KEY, normalized);
+    refreshChartsTheme();
+}
+
+function initTheme() {
+    const saved = localStorage.getItem(THEME_KEY);
+    applyTheme(saved === 'dark' ? 'dark' : 'light');
+}
+
+function showToast(message, type = 'info') {
+    const toast = document.createElement('div');
+    toast.className = `toast toast-${type}`;
+    toast.textContent = message;
+    els.toastContainer.appendChild(toast);
+    setTimeout(() => {
+        toast.remove();
+    }, 4000);
+}
+
+function showAuthFeedback(message, isError = true) {
+    els.authFeedback.textContent = message;
+    els.authFeedback.className = `alert ${isError ? 'alert-error' : 'alert-success'}`;
+    els.authFeedback.classList.remove('hidden');
+}
+
+function clearAuthFeedback() {
+    els.authFeedback.classList.add('hidden');
+    els.authFeedback.textContent = '';
+}
+
+async function withButtonLoading(button, loadingText, task) {
+    const originalHtml = button.innerHTML;
+    button.disabled = true;
+    button.innerHTML = `<span class="spinner"></span> ${escapeHtml(loadingText)}`;
+    try {
+        return await task();
+    } finally {
+        button.disabled = false;
+        button.innerHTML = originalHtml;
+    }
+}
+
+function syncSessionUi(authNotice = null) {
+    const authed = isAuthenticated();
+    els.navTabs.classList.toggle('hidden', !authed);
+    els.userSessionBar.classList.toggle('hidden', !authed);
+    els.authView.classList.toggle('hidden', authed);
+
+    if (authed) {
+        els.userEmailBadge.textContent = getUserEmail() || 'Signed in';
+        switchView(state.activeView);
+    } else {
+        els.userEmailBadge.textContent = '';
+        els.analyzerView.classList.add('hidden');
+        els.watchlistView.classList.add('hidden');
+        els.compareView.classList.add('hidden');
+        if (authNotice) {
+            showAuthFeedback(authNotice, true);
+        }
+    }
+}
+
+function switchView(viewName) {
+    state.activeView = viewName;
+    els.analyzerView.classList.toggle('hidden', viewName !== 'analyzer');
+    els.watchlistView.classList.toggle('hidden', viewName !== 'watchlist');
+    els.compareView.classList.toggle('hidden', viewName !== 'compare');
+
+    document.querySelectorAll('.nav-tab').forEach((tab) => {
+        tab.classList.toggle('active', tab.dataset.view === viewName);
+    });
+
+    if (viewName === 'watchlist' && isAuthenticated()) {
+        loadWatchlist();
+    }
+}
+
+function switchAuthTab(tabName) {
+    clearAuthFeedback();
+    const isLogin = tabName === 'login';
+    els.loginForm.classList.toggle('hidden', !isLogin);
+    els.registerForm.classList.toggle('hidden', isLogin);
+    document.querySelectorAll('.auth-tab').forEach((btn) => {
+        btn.classList.toggle('active', btn.dataset.authTab === tabName);
+    });
+}
+
+function scoreColorClass(score) {
+    if (score >= 80) return 'fill-success';
+    if (score >= 50) return 'fill-warning';
+    return 'fill-danger';
+}
+
+function renderProgressGauge(percent, fillClass) {
+    if (percent === null || percent === undefined || Number.isNaN(percent)) {
+        return '';
+    }
+    const clamped = Math.max(0, Math.min(100, Number(percent)));
+    return `
+        <div class="progress-track">
+            <div class="progress-fill ${fillClass}" style="width: ${clamped}%"></div>
+        </div>
+    `;
+}
+
+function renderOverviewCards(overview) {
+    const trust = overview.domainTrust !== null && overview.domainTrust !== undefined
+        ? Number(overview.domainTrust)
+        : null;
+    const seo = overview.seoScore !== null && overview.seoScore !== undefined
+        ? Number(overview.seoScore)
+        : null;
+    const perf = overview.performanceScore !== null && overview.performanceScore !== undefined
+        ? Number(overview.performanceScore)
+        : null;
+
+    const cards = [
+        {
+            label: 'Domain Trust',
+            value: trust !== null ? `${trust.toFixed(1)} / 10` : 'N/A',
+            sub: 'Authority index',
+            gauge: trust !== null ? renderProgressGauge(trust * 10, 'fill-accent') : '',
+        },
+        {
+            label: 'Global Rank',
+            value: overview.globalRank !== null && overview.globalRank !== undefined
+                ? `#${formatNumber(overview.globalRank)}`
+                : 'N/A',
+            sub: 'Estimated web rank',
+            gauge: '',
+        },
+        {
+            label: 'SEO Score',
+            value: seo !== null ? `${seo} / 100` : 'N/A',
+            sub: 'Lighthouse SEO audit',
+            gauge: seo !== null ? renderProgressGauge(seo, scoreColorClass(seo)) : '',
+        },
+        {
+            label: 'Performance Score',
+            value: perf !== null ? `${perf} / 100` : 'N/A',
+            sub: 'Lighthouse desktop speed',
+            gauge: perf !== null ? renderProgressGauge(perf, scoreColorClass(perf)) : '',
+        },
+        {
+            label: 'Est. Organic Traffic',
+            value: formatNumber(overview.estOrganicTraffic),
+            sub: `${formatNumber(overview.totalKeywords)} tracked keywords`,
+            gauge: '',
+        },
+    ];
+
+    els.analyzerMetricsGrid.innerHTML = cards
+        .map((card) => `
+            <div class="metric-card">
+                <span class="metric-label">${escapeHtml(card.label)}</span>
+                <span class="metric-value">${escapeHtml(card.value)}</span>
+                <span class="metric-sub">${escapeHtml(card.sub)}</span>
+                ${card.gauge}
+            </div>
+        `)
+        .join('');
+}
+
+function renderCountryBars(countries = []) {
+    if (!countries || countries.length === 0) {
+        els.countryBarsContainer.innerHTML = '<p class="muted text-sm">No country breakdown available.</p>';
+        return;
+    }
+
+    els.countryBarsContainer.innerHTML = countries
+        .map((item) => {
+            const pct = Math.max(0, Math.min(100, Number(item.percentage || 0)));
+            return `
+                <div class="country-row">
+                    <span class="country-code">${escapeHtml(item.country)}</span>
+                    <div class="progress-track">
+                        <div class="progress-fill fill-accent" style="width: ${pct}%"></div>
+                    </div>
+                    <span class="country-pct">${escapeHtml(pct.toFixed(1))}%</span>
+                </div>
+            `;
+        })
+        .join('');
+}
+
+function getFilteredKeywords() {
+    const query = (els.keywordSearchInput.value || '').trim().toLowerCase();
+    if (!query) {
+        return state.currentKeywords;
+    }
+    return state.currentKeywords.filter((kw) =>
+        (kw.keyword || '').toLowerCase().includes(query)
+        || (kw.rankingUrl || '').toLowerCase().includes(query)
+    );
+}
+
+function renderKeywordsTable() {
+    const items = getFilteredKeywords();
+
+    if (items.length === 0) {
+        els.keywordsTableBody.innerHTML = `
+            <tr>
+                <td colspan="5" class="muted">No keywords match the current filter.</td>
+            </tr>
+        `;
+    } else {
+        els.keywordsTableBody.innerHTML = items
+            .map((kw) => {
+                const validUrl = safeHttpUrl(kw.rankingUrl);
+                const urlCell = validUrl
+                    ? `<a href="${escapeHtml(validUrl)}" target="_blank" rel="noopener noreferrer" class="mono text-sm">${escapeHtml(validUrl)}</a>`
+                    : `<span class="muted mono text-sm">${escapeHtml(kw.rankingUrl || 'N/A')}</span>`;
+                return `
+                    <tr>
+                        <td>${escapeHtml(kw.keyword)}</td>
+                        <td class="num">#${escapeHtml(kw.position ?? 'N/A')}</td>
+                        <td class="num">${escapeHtml(formatNumber(kw.searchVolume))}</td>
+                        <td class="num">${escapeHtml(formatNumber(kw.estTraffic))}</td>
+                        <td>${urlCell}</td>
+                    </tr>
+                `;
+            })
+            .join('');
+    }
+
+    const totalPagesDisplay = Math.max(1, state.keywordTotalPages);
+    const searchNote = els.keywordSearchInput.value.trim()
+        ? ` (${items.length} shown on page)`
+        : '';
+    els.keywordsPaginationInfo.textContent = `${formatNumber(state.keywordTotalElements)} matching keywords${searchNote}`;
+    els.pageNumberBadge.textContent = `Page ${state.keywordPage + 1} of ${totalPagesDisplay}`;
+    els.prevPageBtn.disabled = state.keywordPage <= 0;
+    els.nextPageBtn.disabled = state.keywordPage + 1 >= state.keywordTotalPages;
+}
+
+function renderKeywordsPage(pageData) {
+    state.currentKeywords = pageData?.content || [];
+    const pageMeta = pageData?.page || { number: 0, totalPages: 0, totalElements: state.currentKeywords.length };
+    state.keywordPage = pageMeta.number ?? 0;
+    state.keywordTotalPages = pageMeta.totalPages ?? 0;
+    state.keywordTotalElements = pageMeta.totalElements ?? state.currentKeywords.length;
+    renderKeywordsTable();
+}
+
+function toCsvCell(value) {
+    const raw = value === null || value === undefined ? '' : String(value);
+    const neutralized = /^[=+\-@\t\r]/.test(raw) ? `'${raw}` : raw;
+    return `"${neutralized.replaceAll('"', '""')}"`;
+}
+
+function exportKeywordsCsv() {
+    const rows = getFilteredKeywords();
+    if (!state.currentDomain || rows.length === 0) {
+        showToast('No keyword rows available to export', 'info');
+        return;
+    }
+
+    const header = ['Keyword', 'Position', 'Search Volume', 'Est. Traffic', 'Ranking URL'];
+    const lines = [
+        header.map(toCsvCell).join(','),
+        ...rows.map((kw) => [
+            kw.keyword,
+            kw.position,
+            kw.searchVolume,
+            kw.estTraffic,
+            kw.rankingUrl,
+        ].map(toCsvCell).join(',')),
+    ];
+
+    const blob = new Blob([lines.join('\r\n')], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement('a');
+    anchor.href = url;
+    anchor.download = `${state.currentDomain}-keywords-page-${state.keywordPage + 1}.csv`;
+    document.body.appendChild(anchor);
+    anchor.click();
+    anchor.remove();
+    URL.revokeObjectURL(url);
+}
+
+async function loadKeywordPage(page = 0) {
+    if (!state.currentDomain) {
+        return;
+    }
+    const minPos = Number(els.minPosInput.value) || 1;
+    const maxPos = Number(els.maxPosInput.value) || 100;
+    const size = Number(els.pageSizeSelect.value) || 20;
+    const sort = els.sortSelect.value || 'estTraffic,desc';
+
+    const pageData = await getKeywordRankings(state.currentDomain, {
+        minPos,
+        maxPos,
+        page,
+        size,
+        sort,
+    });
+    renderKeywordsPage(pageData);
+}
+
+async function runAnalyze(rawDomain) {
+    if (!rawDomain) {
+        return;
+    }
+    els.analyzeEmptyState.classList.add('hidden');
+    els.analyzerContent.classList.add('hidden');
+    els.analyzerSkeleton.classList.remove('hidden');
+
+    try {
+        await withButtonLoading(els.analyzeSubmitBtn, 'Analyzing...', async () => {
+            const overview = await analyzeDomain(rawDomain);
+            state.currentDomain = overview.domain;
+            state.keywordPage = 0;
+            els.keywordSearchInput.value = '';
+
+            els.analyzerDomainTitle.textContent = overview.domain;
+            els.analyzerCacheBadge.textContent = overview.cached ? 'Cached (24h)' : 'Live Snapshot';
+            els.analyzerCacheBadge.className = `badge ${overview.cached ? 'badge-cached' : 'badge-live'}`;
+            els.analyzerTimestamp.textContent = `Captured ${formatTimestamp(overview.capturedAt)}`;
+
+            renderOverviewCards(overview);
+            els.analyzerContent.classList.remove('hidden');
+
+            const [sources] = await Promise.all([
+                getTrafficSources(overview.domain),
+                loadKeywordPage(0),
+            ]);
+
+            const hasChannels = renderChannelChart(els.channelChartCanvas, sources?.channels);
+            els.channelChartBox.classList.toggle('hidden', !hasChannels);
+            els.channelEmptyState.classList.toggle('hidden', hasChannels);
+            renderCountryBars(sources?.countries || []);
+        });
+    } catch (err) {
+        if (!state.currentDomain) {
+            els.analyzerEmptyState.classList.remove('hidden');
+        } else {
+            els.analyzerContent.classList.remove('hidden');
+        }
+        showToast(err.message, 'error');
+    } finally {
+        els.analyzerSkeleton.classList.add('hidden');
+    }
+}
+
+function formatDelta(value, suffix = '') {
+    const num = Number(value || 0);
+    if (num > 0) {
+        return `<span class="delta-pos">+${escapeHtml(formatNumber(num))}${escapeHtml(suffix)}</span>`;
+    }
+    if (num < 0) {
+        return `<span class="delta-neg">${escapeHtml(formatNumber(num))}${escapeHtml(suffix)}</span>`;
+    }
+    return `<span class="delta-neutral">0${escapeHtml(suffix)}</span>`;
+}
+
+function formatTrustDelta(value) {
+    const num = Number(value || 0);
+    if (num > 0) {
+        return `<span class="delta-pos">+${escapeHtml(num.toFixed(1))}</span>`;
+    }
+    if (num < 0) {
+        return `<span class="delta-neg">${escapeHtml(num.toFixed(1))}</span>`;
+    }
+    return `<span class="delta-neutral">0.0</span>`;
+}
+
+function renderWatchlist(reports) {
+    state.reports = reports || [];
+    if (state.reports.length === 0) {
+        els.watchlistContainer.innerHTML = `
+            <div class="card empty-state">
+                <p class="muted">No tracked domains yet. Add a domain above or click "Track in Watchlist" from the Analyzer.</p>
+            </div>
+        `;
+        return;
+    }
+
+    els.watchlistContainer.innerHTML = state.reports
+        .map((report) => {
+            const labelHtml = report.label
+                ? `<span class="badge badge-label">${escapeHtml(report.label)}</span>`
+                : '';
+            const trafficPct = Number(report.trafficChangePct || 0);
+            const pctSuffix = trafficPct !== 0 ? ` (${trafficPct > 0 ? '+' : ''}${trafficPct.toFixed(1)}%)` : '';
+            const trustVal = report.domainTrust !== null && report.domainTrust !== undefined
+                ? Number(report.domainTrust).toFixed(1)
+                : 'N/A';
+
+            return `
+                <article class="card report-card" data-report-id="${escapeHtml(report.id)}">
+                    <div class="report-card-head">
+                        <div>
+                            <h3>${escapeHtml(report.domain)}</h3>
+                            <p class="muted text-sm">Captured ${escapeHtml(formatTimestamp(report.capturedAt))}</p>
+                        </div>
+                        ${labelHtml}
+                    </div>
+                    <div class="report-stats">
+                        <div class="report-stat">
+                            <div class="report-stat-label">Trust</div>
+                            <div class="report-stat-val">${escapeHtml(trustVal)}</div>
+                            ${formatTrustDelta(report.domainTrustDelta)}
+                        </div>
+                        <div class="report-stat">
+                            <div class="report-stat-label">Organic Traffic</div>
+                            <div class="report-stat-val">${escapeHtml(formatNumber(report.estOrganicTraffic))}</div>
+                            ${formatDelta(report.estOrganicTrafficDelta, pctSuffix)}
+                        </div>
+                        <div class="report-stat">
+                            <div class="report-stat-label">SEO / Perf</div>
+                            <div class="report-stat-val">${escapeHtml(report.seoScore ?? 'N/A')} / ${escapeHtml(report.performanceScore ?? 'N/A')}</div>
+                            ${formatDelta(report.seoScoreDelta, ' seo')}
+                        </div>
+                        <div class="report-stat">
+                            <div class="report-stat-label">Global Rank</div>
+                            <div class="report-stat-val">${report.globalRank ? `#${escapeHtml(formatNumber(report.globalRank))}` : 'N/A'}</div>
+                        </div>
+                        <div class="report-stat">
+                            <div class="report-stat-label">Keywords</div>
+                            <div class="report-stat-val">${escapeHtml(formatNumber(report.totalKeywords))}</div>
+                            ${formatDelta(report.totalKeywordsDelta)}
+                        </div>
+                    </div>
+                    <div class="report-actions">
+                        <button type="button" class="btn btn-outline btn-sm" data-action="refresh" data-id="${escapeHtml(report.id)}">
+                            Refresh
+                        </button>
+                        <button type="button" class="btn btn-secondary btn-sm" data-action="history" data-id="${escapeHtml(report.id)}">
+                            90-Day Trend
+                        </button>
+                        <button type="button" class="btn btn-danger btn-sm" data-action="delete" data-id="${escapeHtml(report.id)}">
+                            Remove
+                        </button>
+                    </div>
+                </article>
+            `;
+        })
+        .join('');
+}
+
+async function loadWatchlist() {
+    els.watchlistSkeleton.classList.remove('hidden');
+    els.watchlistContainer.classList.add('hidden');
+    try {
+        const reports = await listReports();
+        renderWatchlist(reports);
+    } catch (err) {
+        showToast(err.message, 'error');
+    } finally {
+        els.watchlistSkeleton.classList.add('hidden');
+        els.watchlistContainer.classList.remove('hidden');
+    }
+}
+
+async function handleWatchlistAction(event) {
+    const button = event.target.closest('button[data-action]');
+    if (!button) {
+        return;
+    }
+
+    const action = button.dataset.action;
+    const id = button.dataset.id;
+
+    try {
+        if (action === 'refresh') {
+            await withButtonLoading(button, 'Refreshing...', async () => {
+                const updated = await refreshReport(id);
+                state.reports = state.reports.map((r) => (String(r.id) === String(id) ? updated : r));
+                renderWatchlist(state.reports);
+                showToast(`Refreshed ${updated.domain}`, 'success');
+            });
+        } else if (action === 'history') {
+            await withButtonLoading(button, 'Loading...', async () => {
+                const historyData = await getReportHistory(id, 90);
+                els.historyDomainTitle.textContent = `${historyData.domain} — 90-Day Trend`;
+                els.historyPanel.classList.remove('hidden');
+                const hasHistory = renderHistoryChart(els.historyChartCanvas, historyData?.history);
+                els.historyChartBox.classList.toggle('hidden', !hasHistory);
+                els.historyEmptyState.classList.toggle('hidden', hasHistory);
+                els.historyPanel.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+            });
+        } else if (action === 'delete') {
+            await withButtonLoading(button, 'Removing...', async () => {
+                await deleteReport(id);
+                state.reports = state.reports.filter((r) => String(r.id) !== String(id));
+                renderWatchlist(state.reports);
+                els.historyPanel.classList.add('hidden');
+                showToast('Report removed from watchlist', 'info');
+            });
+        }
+    } catch (err) {
+        showToast(err.message, 'error');
+    }
+}
+
+function renderOpportunityBadge(position) {
+    const pos = Number(position);
+    if (pos <= 3) {
+        return '<span class="badge badge-opp-high">Top 3 Gap</span>';
+    }
+    if (pos <= 10) {
+        return '<span class="badge badge-opp-med">Page 1 Gap</span>';
+    }
+    return '<span class="badge badge-opp-low">Quick Win</span>';
+}
+
+function renderCompareResults(data) {
+    const domains = data?.domains || [];
+    const hostNames = domains.map((d) => d.domain);
+
+    els.compareOverviewGrid.innerHTML = domains
+        .map((d) => {
+            const trustVal = d.domainTrust !== null && d.domainTrust !== undefined
+                ? Number(d.domainTrust).toFixed(1)
+                : 'N/A';
+            return `
+                <div class="card report-card">
+                    <h3>${escapeHtml(d.domain)}</h3>
+                    <div class="report-stats">
+                        <div class="report-stat">
+                            <div class="report-stat-label">Trust</div>
+                            <div class="report-stat-val">${escapeHtml(trustVal)}</div>
+                        </div>
+                        <div class="report-stat">
+                            <div class="report-stat-label">Global Rank</div>
+                            <div class="report-stat-val">${d.globalRank ? `#${escapeHtml(formatNumber(d.globalRank))}` : 'N/A'}</div>
+                        </div>
+                        <div class="report-stat">
+                            <div class="report-stat-label">Traffic</div>
+                            <div class="report-stat-val">${escapeHtml(formatNumber(d.estOrganicTraffic))}</div>
+                        </div>
+                        <div class="report-stat">
+                            <div class="report-stat-label">SEO Score</div>
+                            <div class="report-stat-val">${escapeHtml(d.seoScore ?? 'N/A')}</div>
+                        </div>
+                        <div class="report-stat">
+                            <div class="report-stat-label">Performance</div>
+                            <div class="report-stat-val">${escapeHtml(d.performanceScore ?? 'N/A')}</div>
+                        </div>
+                        <div class="report-stat">
+                            <div class="report-stat-label">Keywords</div>
+                            <div class="report-stat-val">${escapeHtml(formatNumber(d.totalKeywords))}</div>
+                        </div>
+                    </div>
+                </div>
+            `;
+        })
+        .join('');
+
+    els.sharedKeywordsHead.innerHTML = `
+        <tr>
+            <th>Keyword</th>
+            ${hostNames.map((host) => `<th class="num">${escapeHtml(host)} Pos</th><th class="num">${escapeHtml(host)} Vol</th>`).join('')}
+        </tr>
+    `;
+
+    const shared = data?.sharedKeywords || [];
+    if (shared.length === 0) {
+        els.sharedKeywordsBody.innerHTML = `
+            <tr>
+                <td colspan="${1 + hostNames.length * 2}" class="muted">No shared keywords found across all compared domains.</td>
+            </tr>
+        `;
+    } else {
+        els.sharedKeywordsBody.innerHTML = shared
+            .map((row) => `
+                <tr>
+                    <td>${escapeHtml(row.keyword)}</td>
+                    ${hostNames
+                        .map((host) => {
+                            const pos = row.positionsByDomain?.[host];
+                            const vol = row.searchVolumesByDomain?.[host];
+                            return `<td class="num">${pos !== undefined ? `#${escapeHtml(pos)}` : 'N/A'}</td><td class="num">${escapeHtml(formatNumber(vol))}</td>`;
+                        })
+                        .join('')}
+                </tr>
+            `)
+            .join('');
+    }
+
+    const gaps = data?.keywordGaps || [];
+    if (gaps.length === 0) {
+        els.keywordGapsBody.innerHTML = `
+            <tr>
+                <td colspan="6" class="muted">No keyword gaps identified.</td>
+            </tr>
+        `;
+    } else {
+        els.keywordGapsBody.innerHTML = gaps
+            .map((gap) => `
+                <tr>
+                    <td>${escapeHtml(gap.keyword)}</td>
+                    <td class="mono text-sm">${escapeHtml(gap.competitorDomain)}</td>
+                    <td class="num">#${escapeHtml(gap.competitorPosition)}</td>
+                    <td>${renderOpportunityBadge(gap.competitorPosition)}</td>
+                    <td class="num">${escapeHtml(formatNumber(gap.searchVolume))}</td>
+                    <td class="num">${escapeHtml(formatNumber(gap.estTraffic))}</td>
+                </tr>
+            `)
+            .join('');
+    }
+
+    els.compareEmptyState.classList.add('hidden');
+    els.compareResults.classList.remove('hidden');
+}
+
+async function runCompare(domains) {
+    if (domains.length < 2) {
+        showToast('Please enter at least 2 domains to compare', 'error');
+        return;
+    }
+    els.compareEmptyState.classList.add('hidden');
+    els.compareResults.classList.add('hidden');
+    els.compareSkeleton.classList.remove('hidden');
+
+    try {
+        await withButtonLoading(els.compareSubmitBtn, 'Comparing...', async () => {
+            const result = await compareDomains(domains);
+            renderCompareResults(result);
+        });
+    } catch (err) {
+        els.compareEmptyState.classList.remove('hidden');
+        showToast(err.message, 'error');
+    } finally {
+        els.compareSkeleton.classList.add('hidden');
+    }
+}
+
+function wireEvents() {
+    setUnauthorizedHandler((message) => {
+        syncSessionUi(message);
+    });
+
+    els.themeToggleBtn.addEventListener('click', () => {
+        const isDark = document.documentElement.getAttribute('data-theme') === 'dark';
+        applyTheme(isDark ? 'light' : 'dark');
+    });
+
+    document.querySelectorAll('.nav-tab').forEach((tab) => {
+        tab.addEventListener('click', () => switchView(tab.dataset.view));
+    });
+
+    document.querySelectorAll('.auth-tab').forEach((tab) => {
+        tab.addEventListener('click', () => switchAuthTab(tab.dataset.authTab));
+    });
+
+    els.logoutBtn.addEventListener('click', () => {
+        clearSession();
+        state.currentDomain = null;
+        state.currentKeywords = [];
+        state.reports = [];
+        syncSessionUi();
+        showToast('Logged out', 'info');
+    });
+
+    els.loginForm.addEventListener('submit', async (event) => {
+        event.preventDefault();
+        clearAuthFeedback();
+        try {
+            await withButtonLoading(els.loginSubmitBtn, 'Signing in...', async () => {
+                const auth = await login(els.loginEmail.value, els.loginPassword.value);
+                saveSession(auth.token, auth.email);
+                els.loginPassword.value = '';
+                syncSessionUi();
+                showToast(`Welcome back, ${auth.email}`, 'success');
+            });
+        } catch (err) {
+            showAuthFeedback(err.message, true);
+        }
+    });
+
+    els.registerForm.addEventListener('submit', async (event) => {
+        event.preventDefault();
+        clearAuthFeedback();
+        try {
+            await withButtonLoading(els.registerSubmitBtn, 'Creating account...', async () => {
+                const auth = await register(els.registerEmail.value, els.registerPassword.value);
+                saveSession(auth.token, auth.email);
+                els.registerPassword.value = '';
+                syncSessionUi();
+                showToast(`Account created for ${auth.email}`, 'success');
+            });
+        } catch (err) {
+            showAuthFeedback(err.message, true);
+        }
+    });
+
+    els.analyzeForm.addEventListener('submit', (event) => {
+        event.preventDefault();
+        runAnalyze(els.analyzeDomainInput.value.trim());
+    });
+
+    document.querySelectorAll('.sample-domain-chip').forEach((chip) => {
+        chip.addEventListener('click', () => {
+            const domain = chip.dataset.domain;
+            els.analyzeDomainInput.value = domain;
+            runAnalyze(domain);
+        });
+    });
+
+    els.trackInWatchlistBtn.addEventListener('click', async () => {
+        if (!state.currentDomain) {
+            return;
+        }
+        try {
+            await withButtonLoading(els.trackInWatchlistBtn, 'Saving...', async () => {
+                await createReport(state.currentDomain, null);
+                showToast(`${state.currentDomain} added to your watchlist`, 'success');
+            });
+        } catch (err) {
+            showToast(err.message, 'error');
+        }
+    });
+
+    els.keywordSearchInput.addEventListener('input', () => renderKeywordsTable());
+    els.exportCsvBtn.addEventListener('click', exportKeywordsCsv);
+
+    els.keywordsFilterForm.addEventListener('submit', async (event) => {
+        event.preventDefault();
+        try {
+            await withButtonLoading(els.applyKeywordFilterBtn, 'Loading...', () => loadKeywordPage(0));
+        } catch (err) {
+            showToast(err.message, 'error');
+        }
+    });
+
+    els.prevPageBtn.addEventListener('click', async () => {
+        if (state.keywordPage > 0) {
+            try {
+                await loadKeywordPage(state.keywordPage - 1);
+            } catch (err) {
+                showToast(err.message, 'error');
+            }
+        }
+    });
+
+    els.nextPageBtn.addEventListener('click', async () => {
+        if (state.keywordPage + 1 < state.keywordTotalPages) {
+            try {
+                await loadKeywordPage(state.keywordPage + 1);
+            } catch (err) {
+                showToast(err.message, 'error');
+            }
+        }
+    });
+
+    els.createReportForm.addEventListener('submit', async (event) => {
+        event.preventDefault();
+        const domain = els.reportDomainInput.value.trim();
+        const label = els.reportLabelInput.value.trim();
+        if (!domain) {
+            return;
+        }
+
+        try {
+            await withButtonLoading(els.createReportBtn, 'Adding...', async () => {
+                const created = await createReport(domain, label);
+                els.reportDomainInput.value = '';
+                els.reportLabelInput.value = '';
+                state.reports = [created, ...state.reports];
+                renderWatchlist(state.reports);
+                showToast(`Now tracking ${created.domain}`, 'success');
+            });
+        } catch (err) {
+            showToast(err.message, 'error');
+        }
+    });
+
+    els.watchlistContainer.addEventListener('click', handleWatchlistAction);
+    els.closeHistoryBtn.addEventListener('click', () => {
+        els.historyPanel.classList.add('hidden');
+    });
+
+    els.compareForm.addEventListener('submit', (event) => {
+        event.preventDefault();
+        const domains = [
+            els.compareDomain1.value.trim(),
+            els.compareDomain2.value.trim(),
+            els.compareDomain3.value.trim(),
+        ].filter(Boolean);
+        runCompare(domains);
+    });
+
+    document.querySelectorAll('.compare-preset-chip').forEach((chip) => {
+        chip.addEventListener('click', () => {
+            const parts = (chip.dataset.domains || '').split(',').map((d) => d.trim()).filter(Boolean);
+            els.compareDomain1.value = parts[0] || '';
+            els.compareDomain2.value = parts[1] || '';
+            els.compareDomain3.value = parts[2] || '';
+            runCompare(parts);
+        });
+    });
+}
+
+initTheme();
+wireEvents();
+syncSessionUi();
