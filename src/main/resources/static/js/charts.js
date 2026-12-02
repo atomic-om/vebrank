@@ -29,9 +29,10 @@ function destroyChart(canvasId) {
 }
 
 function getChartConstructor() {
-    return typeof window !== 'undefined' && typeof window.Chart === 'function'
-        ? window.Chart
-        : null;
+    if (typeof Chart === 'undefined' || typeof Chart !== 'function') {
+        return null;
+    }
+    return Chart;
 }
 
 export function renderChannelChart(canvas, channels = []) {
@@ -45,6 +46,9 @@ export function renderChannelChart(canvas, channels = []) {
     const ChartCtor = getChartConstructor();
     if (items.length === 0 || !ChartCtor) {
         return false;
+    }
+    if (canvas.offsetParent === null) {
+        return true;
     }
 
     const theme = readThemeTokens();
@@ -97,6 +101,9 @@ export function renderHistoryChart(canvas, historyPoints = []) {
     const ChartCtor = getChartConstructor();
     if (items.length === 0 || !ChartCtor) {
         return false;
+    }
+    if (canvas.offsetParent === null) {
+        return true;
     }
 
     const theme = readThemeTokens();
@@ -178,10 +185,18 @@ export function renderHistoryChart(canvas, historyPoints = []) {
 }
 
 export function refreshChartsTheme() {
-    if (lastRendered.channel) {
+    if (lastRendered.channel && lastRendered.channel.canvas?.offsetParent !== null) {
         renderChannelChart(lastRendered.channel.canvas, lastRendered.channel.channels);
     }
-    if (lastRendered.history) {
+    if (lastRendered.history && lastRendered.history.canvas?.offsetParent !== null) {
         renderHistoryChart(lastRendered.history.canvas, lastRendered.history.historyPoints);
     }
+}
+
+export function clearCharts() {
+    for (const canvasId of [...chartInstances.keys()]) {
+        destroyChart(canvasId);
+    }
+    lastRendered.channel = null;
+    lastRendered.history = null;
 }

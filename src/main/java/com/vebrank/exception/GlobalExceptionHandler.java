@@ -3,6 +3,8 @@ package com.vebrank.exception;
 import com.vebrank.dto.error.ErrorResponse;
 import io.jsonwebtoken.ExpiredJwtException;
 import io.jsonwebtoken.JwtException;
+import jakarta.validation.ConstraintViolation;
+import jakarta.validation.ConstraintViolationException;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.core.PropertyReferenceException;
@@ -171,6 +173,27 @@ public class GlobalExceptionHandler {
                 HttpStatus.BAD_REQUEST.value(),
                 "Validation Failed",
                 "One or more fields have invalid values",
+                fieldErrors
+        );
+
+        return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(response);
+    }
+
+    @ExceptionHandler(ConstraintViolationException.class)
+    public ResponseEntity<ErrorResponse> handleConstraintViolation(ConstraintViolationException e) {
+        Map<String, String> fieldErrors = new HashMap<>();
+
+        for (ConstraintViolation<?> violation : e.getConstraintViolations()) {
+            String path = violation.getPropertyPath() != null ? violation.getPropertyPath().toString() : "parameter";
+            String field = path.contains(".") ? path.substring(path.lastIndexOf('.') + 1) : path;
+            String message = violation.getMessage() != null ? violation.getMessage() : "Invalid value";
+            fieldErrors.merge(field, message, (existing, next) -> existing + "; " + next);
+        }
+
+        ErrorResponse response = new ErrorResponse(
+                HttpStatus.BAD_REQUEST.value(),
+                "Validation Failed",
+                "One or more parameters have invalid values",
                 fieldErrors
         );
 

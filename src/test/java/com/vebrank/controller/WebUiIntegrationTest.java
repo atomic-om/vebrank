@@ -29,7 +29,8 @@ class WebUiIntegrationTest {
 
         mockMvc.perform(get("/index.html"))
                 .andExpect(status().isOk())
-                .andExpect(content().string(containsString("Domain Intelligence Console")));
+                .andExpect(content().string(containsString("Get started with Vebrank")))
+                .andExpect(content().string(containsString("data:image/svg+xml")));
 
         mockMvc.perform(get("/css/styles.css"))
                 .andExpect(status().isOk())

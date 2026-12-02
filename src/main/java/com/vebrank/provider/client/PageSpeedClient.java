@@ -89,7 +89,7 @@ public class PageSpeedClient {
 
     private int toPercentScore(double rawScore) {
         int rounded = (int) Math.round(rawScore * 100.0);
-        return Math.max(0, Math.min(100, rounded));
+        return Math.clamp(rounded, 0, 100);
     }
 
     @JsonIgnoreProperties(ignoreUnknown = true)

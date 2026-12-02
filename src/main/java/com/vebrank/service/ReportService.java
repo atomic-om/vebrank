@@ -223,7 +223,7 @@ public class ReportService {
             );
         }
 
-        String primaryHost = orderedHosts.get(0);
+        String primaryHost = orderedHosts.getFirst();
         Map<String, KeywordRanking> primaryKeywords = keywordsBySnapshotId.get(snapshotIdsByHost.get(primaryHost));
 
         List<SharedKeyword> sharedKeywords = findSharedKeywords(orderedHosts, snapshotIdsByHost, keywordsBySnapshotId, primaryKeywords);
@@ -261,10 +261,11 @@ public class ReportService {
             }
         }
 
+        String primaryHost = orderedHosts.getFirst();
         shared.sort(Comparator
-                .comparingInt((SharedKeyword kw) -> kw.positionsByDomain().get(orderedHosts.get(0)))
+                .comparingInt((SharedKeyword kw) -> kw.positionsByDomain().get(primaryHost))
                 .thenComparing(
-                        (SharedKeyword kw) -> kw.searchVolumesByDomain().get(orderedHosts.get(0)),
+                        (SharedKeyword kw) -> kw.searchVolumesByDomain().get(primaryHost),
                         Comparator.reverseOrder()
                 ));
         return shared;
@@ -323,34 +324,31 @@ public class ReportService {
         Instant now = Instant.now();
         List<DomainSnapshot> historicalSnapshots = new ArrayList<>(BACKFILL_DAYS_AGO.length);
 
-        for (int i = 0; i < BACKFILL_DAYS_AGO.length; i++) {
-            int daysAgo = BACKFILL_DAYS_AGO[i];
-            int stepFromOldest = i; // 0 (90d), 1 (60d), 2 (30d)
+        for (int i = 0; i < BACKFILL_DAYS_AGO.length; i++) { // 0 (90d), 1 (60d), 2 (30d)
+            double trustDrift = -0.3 + i * 0.1 + (random.nextDouble() * 0.2 - 0.1);
+            double domainTrust = Math.round(Math.clamp(baseline.getDomainTrust() + trustDrift, 0.0, 10.0) * 10.0) / 10.0;
 
-            double trustDrift = -0.3 + stepFromOldest * 0.1 + (random.nextDouble() * 0.2 - 0.1);
-            double domainTrust = clampAndRound(baseline.getDomainTrust() + trustDrift, 0.0, 10.0);
-
-            double trafficFactor = 0.84 + stepFromOldest * 0.05 + (random.nextDouble() * 0.06 - 0.03);
+            double trafficFactor = 0.84 + i * 0.05 + (random.nextDouble() * 0.06 - 0.03);
             long estOrganicTraffic = Math.max(100L, Math.round(baseline.getEstOrganicTraffic() * trafficFactor));
 
-            double keywordFactor = 0.85 + stepFromOldest * 0.04 + (random.nextDouble() * 0.06 - 0.03);
+            double keywordFactor = 0.85 + i * 0.04 + (random.nextDouble() * 0.06 - 0.03);
             int totalKeywords = Math.max(1, (int) Math.round(baseline.getTotalKeywords() * keywordFactor));
 
             Integer seoScore = baseline.getSeoScore() != null
-                    ? clampInt(baseline.getSeoScore() - (2 - stepFromOldest) + random.nextInt(3) - 1, 0, 100)
+                    ? Math.clamp(baseline.getSeoScore() - (2 - i) + random.nextInt(3) - 1, 0, 100)
                     : null;
 
             Integer performanceScore = baseline.getPerformanceScore() != null
-                    ? clampInt(baseline.getPerformanceScore() + random.nextInt(5) - 2, 0, 100)
+                    ? Math.clamp(baseline.getPerformanceScore() + random.nextInt(5) - 2, 0, 100)
                     : null;
 
             Long globalRank = baseline.getGlobalRank() != null
-                    ? Math.max(1L, Math.round(baseline.getGlobalRank() * (1.09 - stepFromOldest * 0.03)))
+                    ? Math.max(1L, Math.round(baseline.getGlobalRank() * (1.09 - i * 0.03)))
                     : null;
 
             historicalSnapshots.add(DomainSnapshot.builder()
                     .domain(domain)
-                    .capturedAt(now.minus(daysAgo, ChronoUnit.DAYS))
+                    .capturedAt(now.minus(BACKFILL_DAYS_AGO[i], ChronoUnit.DAYS))
                     .domainTrust(domainTrust)
                     .globalRank(globalRank)
                     .estOrganicTraffic(estOrganicTraffic)
@@ -369,7 +367,7 @@ public class ReportService {
             throw new ResourceNotFoundException("No snapshots found for domain: " + host);
         }
 
-        DomainSnapshot latest = latestTwo.get(0);
+        DomainSnapshot latest = latestTwo.getFirst();
         DomainSnapshot previous = latestTwo.size() > 1 ? latestTwo.get(1) : null;
 
         double domainTrustDelta = 0.0;
@@ -423,15 +421,6 @@ public class ReportService {
         }
         String trimmed = label.trim();
         return trimmed.isEmpty() ? null : trimmed;
-    }
-
-    private double clampAndRound(double value, double min, double max) {
-        double clamped = Math.max(min, Math.min(max, value));
-        return Math.round(clamped * 10.0) / 10.0;
-    }
-
-    private int clampInt(int value, int min, int max) {
-        return Math.max(min, Math.min(max, value));
     }
 
     private long seedFromHost(String input) {

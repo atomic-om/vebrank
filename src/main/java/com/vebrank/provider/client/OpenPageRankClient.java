@@ -96,7 +96,7 @@ public class OpenPageRankClient {
             return Optional.empty();
         }
 
-        double domainTrust = Math.max(0.0, Math.min(10.0, rawPageRank));
+        double domainTrust = Math.clamp(rawPageRank, 0.0, 10.0);
         return Optional.of(new OpenPageRankResult(domainTrust, globalRank));
     }
 

@@ -16,6 +16,7 @@ import java.util.List;
 
 import static org.hamcrest.Matchers.*;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -210,7 +211,7 @@ class ReportIntegrationTest {
         for (int i = 1; i < timestamps.size(); i++) {
             Instant prev = Instant.parse(timestamps.get(i - 1));
             Instant curr = Instant.parse(timestamps.get(i));
-            assertTrue(!curr.isBefore(prev), "History points should be in chronological order");
+            assertFalse(curr.isBefore(prev), "History points should be in chronological order");
         }
 
         // days=30 should include -30d and now (2 points)

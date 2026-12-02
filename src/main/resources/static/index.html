@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Vebrank — Domain SEO &amp; Performance Analytics</title>
-    <link rel="icon" href="data:,">
+    <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%232563eb'/%3E%3Ctext x='16' y='22' text-anchor='middle' font-family='monospace' font-weight='800' font-size='18' fill='%23ffffff'%3EV%3C/text%3E%3C/svg%3E">
     <link rel="stylesheet" href="/css/styles.css">
     <script src="https://cdn.jsdelivr.net/npm/chart.js@4.6.2/dist/chart.umd.min.js" defer></script>
     <script type="module" src="/js/app.js"></script>
@@ -17,10 +17,10 @@
                 <span class="brand-mark">V</span>
                 <span class="brand-text">Vebrank</span>
             </a>
-            <nav id="navTabs" class="nav-tabs hidden" aria-label="Primary navigation">
-                <button type="button" class="nav-tab active" data-view="analyzer">Analyzer</button>
-                <button type="button" class="nav-tab" data-view="watchlist">My Watchlist</button>
-                <button type="button" class="nav-tab" data-view="compare">Compare</button>
+            <nav id="navTabs" class="nav-tabs hidden" role="tablist" aria-label="Primary navigation">
+                <button type="button" class="nav-tab active" role="tab" aria-selected="true" data-view="analyzer">Analyzer</button>
+                <button type="button" class="nav-tab" role="tab" aria-selected="false" data-view="watchlist">My Watchlist</button>
+                <button type="button" class="nav-tab" role="tab" aria-selected="false" data-view="compare">Compare</button>
             </nav>
         </div>
         <div class="topbar-actions">
@@ -50,8 +50,8 @@
             </div>
 
             <div class="auth-tabs" role="tablist">
-                <button type="button" class="auth-tab active" data-auth-tab="login">Login</button>
-                <button type="button" class="auth-tab" data-auth-tab="register">Register</button>
+                <button type="button" class="auth-tab active" role="tab" aria-selected="true" data-auth-tab="login">Login</button>
+                <button type="button" class="auth-tab" role="tab" aria-selected="false" data-auth-tab="register">Register</button>
             </div>
 
             <div id="authFeedback" class="alert hidden" role="alert"></div>

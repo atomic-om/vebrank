@@ -12,6 +12,9 @@ import com.vebrank.exception.BadRequestException;
 import com.vebrank.exception.ResourceNotFoundException;
 import com.vebrank.provider.DomainMetricsProvider;
 import com.vebrank.provider.DomainMetricsResult;
+import com.vebrank.provider.DomainMetricsResult.ChannelMetric;
+import com.vebrank.provider.DomainMetricsResult.CountryMetric;
+import com.vebrank.provider.DomainMetricsResult.KeywordMetric;
 import com.vebrank.repository.DomainRepository;
 import com.vebrank.repository.DomainSnapshotRepository;
 import com.vebrank.repository.KeywordRankingRepository;
@@ -93,7 +96,11 @@ public class RankingService {
     }
 
     private DomainOverviewResponse captureAndPersistSnapshot(Domain domain, String normalizedHost) {
-        DomainMetricsResult metrics = domainMetricsProvider.fetchMetrics(normalizedHost);
+        DomainMetricsResult metrics = Objects.requireNonNull(
+                domainMetricsProvider.fetchMetrics(normalizedHost),
+                "Domain metrics result must not be null"
+        );
+        List<KeywordMetric> keywordMetrics = metrics.keywords() != null ? metrics.keywords() : List.of();
         String trafficSourcesJson = serializeTrafficSources(metrics);
 
         DomainSnapshot savedSnapshot = txTemplate.execute(status -> {
@@ -103,7 +110,7 @@ public class RankingService {
                     .domainTrust(metrics.domainTrust())
                     .globalRank(metrics.globalRank())
                     .estOrganicTraffic(metrics.estOrganicTraffic())
-                    .totalKeywords(metrics.keywords().size())
+                    .totalKeywords(keywordMetrics.size())
                     .seoScore(metrics.seoScore())
                     .performanceScore(metrics.performanceScore())
                     .trafficSourcesJson(trafficSourcesJson)
@@ -111,7 +118,7 @@ public class RankingService {
 
             DomainSnapshot persistedSnapshot = domainSnapshotRepository.saveAndFlush(snapshot);
 
-            List<KeywordRanking> rankings = metrics.keywords().stream()
+            List<KeywordRanking> rankings = keywordMetrics.stream()
                     .map(kw -> KeywordRanking.builder()
                             .snapshot(persistedSnapshot)
                             .keyword(kw.keyword())
@@ -198,10 +205,13 @@ public class RankingService {
     }
 
     private String serializeTrafficSources(DomainMetricsResult metrics) {
-        List<ChannelShare> channels = metrics.channels().stream()
+        List<ChannelMetric> channelMetrics = metrics.channels() != null ? metrics.channels() : List.of();
+        List<CountryMetric> countryMetrics = metrics.countries() != null ? metrics.countries() : List.of();
+
+        List<ChannelShare> channels = channelMetrics.stream()
                 .map(c -> new ChannelShare(c.channel(), c.percentage()))
                 .toList();
-        List<CountryShare> countries = metrics.countries().stream()
+        List<CountryShare> countries = countryMetrics.stream()
                 .map(c -> new CountryShare(c.country(), c.percentage()))
                 .toList();
 

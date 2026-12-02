@@ -16,27 +16,81 @@ export function setUnauthorizedHandler(handler) {
     unauthorizedHandler = handler;
 }
 
+export function safeReadStorage(key) {
+    try {
+        return localStorage.getItem(key);
+    } catch {
+        return null;
+    }
+}
+
+export function safeWriteStorage(key, value) {
+    try {
+        localStorage.setItem(key, value);
+    } catch {
+        // Ignore storage errors in strict privacy or quota-restricted environments
+    }
+}
+
+function safeRemoveStorage(key) {
+    try {
+        localStorage.removeItem(key);
+    } catch {
+        // Ignore storage errors in strict privacy modes
+    }
+}
+
 export function getToken() {
-    return localStorage.getItem(TOKEN_KEY);
+    return safeReadStorage(TOKEN_KEY);
 }
 
 export function getUserEmail() {
-    return localStorage.getItem(EMAIL_KEY);
+    return safeReadStorage(EMAIL_KEY);
+}
+
+function isJwtExpiredOrMalformed(token) {
+    if (!token || typeof token !== 'string') {
+        return true;
+    }
+    const parts = token.trim().split('.');
+    if (parts.length !== 3) {
+        return true;
+    }
+    try {
+        const base64 = parts[1].replaceAll('-', '+').replaceAll('_', '/');
+        const padded = base64.padEnd(base64.length + ((4 - (base64.length % 4)) % 4), '=');
+        const payload = JSON.parse(atob(padded));
+        if (!payload || typeof payload !== 'object') {
+            return true;
+        }
+        if (typeof payload.exp === 'number' && payload.exp * 1000 <= Date.now()) {
+            return true;
+        }
+        return false;
+    } catch {
+        return true;
+    }
 }
 
 export function isAuthenticated() {
     const token = getToken();
-    return Boolean(token && token.trim());
+    if (!token || !token.trim() || isJwtExpiredOrMalformed(token)) {
+        if (token) {
+            clearSession();
+        }
+        return false;
+    }
+    return true;
 }
 
 export function saveSession(token, email) {
-    localStorage.setItem(TOKEN_KEY, token);
-    localStorage.setItem(EMAIL_KEY, email);
+    safeWriteStorage(TOKEN_KEY, token);
+    safeWriteStorage(EMAIL_KEY, email);
 }
 
 export function clearSession() {
-    localStorage.removeItem(TOKEN_KEY);
-    localStorage.removeItem(EMAIL_KEY);
+    safeRemoveStorage(TOKEN_KEY);
+    safeRemoveStorage(EMAIL_KEY);
 }
 
 function buildErrorMessage(payload, status) {

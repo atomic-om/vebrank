@@ -13,10 +13,12 @@ import {
     login,
     refreshReport,
     register,
+    safeReadStorage,
+    safeWriteStorage,
     saveSession,
     setUnauthorizedHandler,
 } from './api.js';
-import { refreshChartsTheme, renderChannelChart, renderHistoryChart } from './charts.js';
+import { clearCharts, refreshChartsTheme, renderChannelChart, renderHistoryChart } from './charts.js';
 
 const THEME_KEY = 'vebrank_theme';
 
@@ -28,6 +30,11 @@ const state = {
     keywordTotalElements: 0,
     currentKeywords: [],
     reports: [],
+    analyzeRequestId: 0,
+    keywordsRequestId: 0,
+    watchlistRequestId: 0,
+    historyRequestId: 0,
+    compareRequestId: 0,
 };
 
 const els = {
@@ -147,7 +154,7 @@ function formatTimestamp(isoString) {
         return 'N/A';
     }
     const date = new Date(isoString);
-    return Number.isNaN(date.getTime()) ? escapeHtml(isoString) : date.toLocaleString();
+    return Number.isNaN(date.getTime()) ? String(isoString) : date.toLocaleString();
 }
 
 function applyTheme(theme) {
@@ -159,12 +166,12 @@ function applyTheme(theme) {
         document.documentElement.removeAttribute('data-theme');
         els.themeToggleBtn.textContent = 'Dark Mode';
     }
-    localStorage.setItem(THEME_KEY, normalized);
+    safeWriteStorage(THEME_KEY, normalized);
     refreshChartsTheme();
 }
 
 function initTheme() {
-    const saved = localStorage.getItem(THEME_KEY);
+    const saved = safeReadStorage(THEME_KEY);
     applyTheme(saved === 'dark' ? 'dark' : 'light');
 }
 
@@ -201,6 +208,31 @@ async function withButtonLoading(button, loadingText, task) {
     }
 }
 
+function resetWorkspaceState() {
+    state.currentDomain = null;
+    state.keywordPage = 0;
+    state.keywordTotalPages = 0;
+    state.keywordTotalElements = 0;
+    state.currentKeywords = [];
+    state.reports = [];
+    state.analyzeRequestId += 1;
+    state.keywordsRequestId += 1;
+    state.watchlistRequestId += 1;
+    state.historyRequestId += 1;
+    state.compareRequestId += 1;
+
+    clearCharts();
+    els.analyzerContent.classList.add('hidden');
+    els.analyzerSkeleton.classList.add('hidden');
+    els.analyzerEmptyState.classList.remove('hidden');
+    els.keywordsTableBody.innerHTML = '';
+    els.watchlistContainer.innerHTML = '';
+    els.historyPanel.classList.add('hidden');
+    els.compareResults.classList.add('hidden');
+    els.compareSkeleton.classList.add('hidden');
+    els.compareEmptyState.classList.remove('hidden');
+}
+
 function syncSessionUi(authNotice = null) {
     const authed = isAuthenticated();
     els.navTabs.classList.toggle('hidden', !authed);
@@ -215,6 +247,7 @@ function syncSessionUi(authNotice = null) {
         els.analyzerView.classList.add('hidden');
         els.watchlistView.classList.add('hidden');
         els.compareView.classList.add('hidden');
+        resetWorkspaceState();
         if (authNotice) {
             showAuthFeedback(authNotice, true);
         }
@@ -228,12 +261,15 @@ function switchView(viewName) {
     els.compareView.classList.toggle('hidden', viewName !== 'compare');
 
     document.querySelectorAll('.nav-tab').forEach((tab) => {
-        tab.classList.toggle('active', tab.dataset.view === viewName);
+        const isActive = tab.dataset.view === viewName;
+        tab.classList.toggle('active', isActive);
+        tab.setAttribute('aria-selected', String(isActive));
     });
 
     if (viewName === 'watchlist' && isAuthenticated()) {
         loadWatchlist();
     }
+    refreshChartsTheme();
 }
 
 function switchAuthTab(tabName) {
@@ -242,7 +278,9 @@ function switchAuthTab(tabName) {
     els.loginForm.classList.toggle('hidden', !isLogin);
     els.registerForm.classList.toggle('hidden', isLogin);
     document.querySelectorAll('.auth-tab').forEach((btn) => {
-        btn.classList.toggle('active', btn.dataset.authTab === tabName);
+        const isActive = btn.dataset.authTab === tabName;
+        btn.classList.toggle('active', isActive);
+        btn.setAttribute('aria-selected', String(isActive));
     });
 }
 
@@ -443,32 +481,70 @@ async function loadKeywordPage(page = 0) {
     if (!state.currentDomain) {
         return;
     }
-    const minPos = Number(els.minPosInput.value) || 1;
-    const maxPos = Number(els.maxPosInput.value) || 100;
+    const minPos = Number(els.minPosInput.value || 1);
+    const maxPos = Number(els.maxPosInput.value || 100);
+    if (!Number.isInteger(minPos) || !Number.isInteger(maxPos) || minPos < 1 || minPos > maxPos) {
+        showToast('Position range must satisfy 1 <= Min Pos <= Max Pos', 'error');
+        return;
+    }
+
     const size = Number(els.pageSizeSelect.value) || 20;
     const sort = els.sortSelect.value || 'estTraffic,desc';
+    const requestId = ++state.keywordsRequestId;
 
-    const pageData = await getKeywordRankings(state.currentDomain, {
-        minPos,
-        maxPos,
-        page,
-        size,
-        sort,
+    els.prevPageBtn.disabled = true;
+    els.nextPageBtn.disabled = true;
+    els.applyKeywordFilterBtn.disabled = true;
+
+    try {
+        const pageData = await getKeywordRankings(state.currentDomain, {
+            minPos,
+            maxPos,
+            page,
+            size,
+            sort,
+        });
+        if (requestId !== state.keywordsRequestId) {
+            return;
+        }
+        renderKeywordsPage(pageData);
+    } finally {
+        if (requestId === state.keywordsRequestId) {
+            els.applyKeywordFilterBtn.disabled = false;
+            els.prevPageBtn.disabled = state.keywordPage <= 0;
+            els.nextPageBtn.disabled = state.keywordPage + 1 >= state.keywordTotalPages;
+        }
+    }
+}
+
+function setSampleChipsDisabled(disabled) {
+    document.querySelectorAll('.sample-domain-chip').forEach((chip) => {
+        chip.disabled = disabled;
     });
-    renderKeywordsPage(pageData);
 }
 
 async function runAnalyze(rawDomain) {
-    if (!rawDomain) {
+    const domain = (rawDomain || '').trim();
+    if (!domain) {
+        showToast('Please enter a domain to analyze', 'error');
         return;
     }
+
+    const requestId = ++state.analyzeRequestId;
+    state.keywordsRequestId += 1;
+
     els.analyzeEmptyState.classList.add('hidden');
     els.analyzerContent.classList.add('hidden');
     els.analyzerSkeleton.classList.remove('hidden');
+    setSampleChipsDisabled(true);
 
     try {
         await withButtonLoading(els.analyzeSubmitBtn, 'Analyzing...', async () => {
-            const overview = await analyzeDomain(rawDomain);
+            const overview = await analyzeDomain(domain);
+            if (requestId !== state.analyzeRequestId) {
+                return;
+            }
+
             state.currentDomain = overview.domain;
             state.keywordPage = 0;
             els.keywordSearchInput.value = '';
@@ -485,6 +561,9 @@ async function runAnalyze(rawDomain) {
                 getTrafficSources(overview.domain),
                 loadKeywordPage(0),
             ]);
+            if (requestId !== state.analyzeRequestId) {
+                return;
+            }
 
             const hasChannels = renderChannelChart(els.channelChartCanvas, sources?.channels);
             els.channelChartBox.classList.toggle('hidden', !hasChannels);
@@ -492,14 +571,19 @@ async function runAnalyze(rawDomain) {
             renderCountryBars(sources?.countries || []);
         });
     } catch (err) {
-        if (!state.currentDomain) {
-            els.analyzerEmptyState.classList.remove('hidden');
-        } else {
-            els.analyzerContent.classList.remove('hidden');
+        if (requestId === state.analyzeRequestId) {
+            if (!state.currentDomain) {
+                els.analyzerEmptyState.classList.remove('hidden');
+            } else {
+                els.analyzerContent.classList.remove('hidden');
+            }
+            showToast(err.message, 'error');
         }
-        showToast(err.message, 'error');
     } finally {
-        els.analyzerSkeleton.classList.add('hidden');
+        if (requestId === state.analyzeRequestId) {
+            els.analyzerSkeleton.classList.add('hidden');
+            setSampleChipsDisabled(false);
+        }
     }
 }
 
@@ -600,22 +684,30 @@ function renderWatchlist(reports) {
 }
 
 async function loadWatchlist() {
+    const requestId = ++state.watchlistRequestId;
     els.watchlistSkeleton.classList.remove('hidden');
     els.watchlistContainer.classList.add('hidden');
     try {
         const reports = await listReports();
+        if (requestId !== state.watchlistRequestId) {
+            return;
+        }
         renderWatchlist(reports);
     } catch (err) {
-        showToast(err.message, 'error');
+        if (requestId === state.watchlistRequestId) {
+            showToast(err.message, 'error');
+        }
     } finally {
-        els.watchlistSkeleton.classList.add('hidden');
-        els.watchlistContainer.classList.remove('hidden');
+        if (requestId === state.watchlistRequestId) {
+            els.watchlistSkeleton.classList.add('hidden');
+            els.watchlistContainer.classList.remove('hidden');
+        }
     }
 }
 
 async function handleWatchlistAction(event) {
     const button = event.target.closest('button[data-action]');
-    if (!button) {
+    if (!button || button.disabled) {
         return;
     }
 
@@ -631,8 +723,12 @@ async function handleWatchlistAction(event) {
                 showToast(`Refreshed ${updated.domain}`, 'success');
             });
         } else if (action === 'history') {
+            const requestId = ++state.historyRequestId;
             await withButtonLoading(button, 'Loading...', async () => {
                 const historyData = await getReportHistory(id, 90);
+                if (requestId !== state.historyRequestId) {
+                    return;
+                }
                 els.historyDomainTitle.textContent = `${historyData.domain} — 90-Day Trend`;
                 els.historyPanel.classList.remove('hidden');
                 const hasHistory = renderHistoryChart(els.historyChartCanvas, historyData?.history);
@@ -765,25 +861,60 @@ function renderCompareResults(data) {
     els.compareResults.classList.remove('hidden');
 }
 
-async function runCompare(domains) {
+function normalizeCompareKey(raw) {
+    return raw
+        .trim()
+        .toLowerCase()
+        .replace(/^https?:\/\//, '')
+        .split(/[/?#]/)[0]
+        .replace(/:\d+$/, '')
+        .replace(/\.+$/, '')
+        .replace(/^www\./, '');
+}
+
+function setComparePresetsDisabled(disabled) {
+    document.querySelectorAll('.compare-preset-chip').forEach((chip) => {
+        chip.disabled = disabled;
+    });
+}
+
+async function runCompare(rawDomains) {
+    const domains = (rawDomains || []).map((d) => d.trim()).filter(Boolean);
     if (domains.length < 2) {
         showToast('Please enter at least 2 domains to compare', 'error');
         return;
     }
+
+    const keys = domains.map(normalizeCompareKey);
+    if (new Set(keys).size !== keys.length) {
+        showToast('Please enter 2 or 3 unique domains to compare (duplicates found)', 'error');
+        return;
+    }
+
+    const requestId = ++state.compareRequestId;
     els.compareEmptyState.classList.add('hidden');
     els.compareResults.classList.add('hidden');
     els.compareSkeleton.classList.remove('hidden');
+    setComparePresetsDisabled(true);
 
     try {
         await withButtonLoading(els.compareSubmitBtn, 'Comparing...', async () => {
             const result = await compareDomains(domains);
+            if (requestId !== state.compareRequestId) {
+                return;
+            }
             renderCompareResults(result);
         });
     } catch (err) {
-        els.compareEmptyState.classList.remove('hidden');
-        showToast(err.message, 'error');
+        if (requestId === state.compareRequestId) {
+            els.compareEmptyState.classList.remove('hidden');
+            showToast(err.message, 'error');
+        }
     } finally {
-        els.compareSkeleton.classList.add('hidden');
+        if (requestId === state.compareRequestId) {
+            els.compareSkeleton.classList.add('hidden');
+            setComparePresetsDisabled(false);
+        }
     }
 }
 
@@ -807,9 +938,6 @@ function wireEvents() {
 
     els.logoutBtn.addEventListener('click', () => {
         clearSession();
-        state.currentDomain = null;
-        state.currentKeywords = [];
-        state.reports = [];
         syncSessionUi();
         showToast('Logged out', 'info');
     });
@@ -817,9 +945,11 @@ function wireEvents() {
     els.loginForm.addEventListener('submit', async (event) => {
         event.preventDefault();
         clearAuthFeedback();
+        const email = els.loginEmail.value.trim();
+        els.loginEmail.value = email;
         try {
             await withButtonLoading(els.loginSubmitBtn, 'Signing in...', async () => {
-                const auth = await login(els.loginEmail.value, els.loginPassword.value);
+                const auth = await login(email, els.loginPassword.value);
                 saveSession(auth.token, auth.email);
                 els.loginPassword.value = '';
                 syncSessionUi();
@@ -833,9 +963,11 @@ function wireEvents() {
     els.registerForm.addEventListener('submit', async (event) => {
         event.preventDefault();
         clearAuthFeedback();
+        const email = els.registerEmail.value.trim();
+        els.registerEmail.value = email;
         try {
             await withButtonLoading(els.registerSubmitBtn, 'Creating account...', async () => {
-                const auth = await register(els.registerEmail.value, els.registerPassword.value);
+                const auth = await register(email, els.registerPassword.value);
                 saveSession(auth.token, auth.email);
                 els.registerPassword.value = '';
                 syncSessionUi();
@@ -879,7 +1011,7 @@ function wireEvents() {
     els.keywordsFilterForm.addEventListener('submit', async (event) => {
         event.preventDefault();
         try {
-            await withButtonLoading(els.applyKeywordFilterBtn, 'Loading...', () => loadKeywordPage(0));
+            await loadKeywordPage(0);
         } catch (err) {
             showToast(err.message, 'error');
         }

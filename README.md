@@ -50,7 +50,9 @@ Ensure a MySQL instance is running with the configured database (`DB_NAME`, `DB_
 .\gradlew.bat bootRun
 ```
 
-### 3. Interactive API Docs
+### 3. Web UI & Interactive API Docs
+
+- **Web Dashboard:** `http://localhost:8080/` (zero-build Light/Dark UI for Auth, Domain Analyzer, Watchlist, and Compare)
 
 When `SPRINGDOC_ENABLED=true` (default):
 - **Swagger UI:** `http://localhost:8080/swagger-ui.html`
@@ -111,7 +113,7 @@ All defaults are configured in [`src/main/resources/application.properties`](src
 
 ## Running Tests
 
-Run the 77-test JUnit 5 & MockMvc suite (uses in-memory H2 and `vebrank.provider.mode=mock`, requiring no MySQL or external network access):
+Run the 82-test JUnit 5 & MockMvc suite (including `WebUiIntegrationTest`, `OpenApiIntegrationTest`, `AuthIntegrationTest`, `RankingIntegrationTest`, `ReportIntegrationTest`, and unit tests; uses in-memory H2 and `vebrank.provider.mode=mock`, requiring no MySQL or external network access):
 
 ```bash
 ./gradlew test
