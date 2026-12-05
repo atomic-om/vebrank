@@ -134,8 +134,9 @@ async function request(path, { method = 'GET', body = null, authRequired = true 
     const payload = isJson ? await response.json().catch(() => null) : null;
 
     if (response.status === 401 && authRequired) {
+        const hadToken = Boolean(getToken());
         clearSession();
-        if (typeof unauthorizedHandler === 'function') {
+        if (hadToken && typeof unauthorizedHandler === 'function') {
             unauthorizedHandler('Session expired or unauthorized. Please sign in again.');
         }
         throw new ApiError(buildErrorMessage(payload, 401), 401, payload?.validationErrors || null);

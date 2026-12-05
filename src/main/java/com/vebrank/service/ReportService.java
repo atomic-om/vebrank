@@ -329,10 +329,14 @@ public class ReportService {
             double domainTrust = Math.round(Math.clamp(baseline.getDomainTrust() + trustDrift, 0.0, 10.0) * 10.0) / 10.0;
 
             double trafficFactor = 0.84 + i * 0.05 + (random.nextDouble() * 0.06 - 0.03);
-            long estOrganicTraffic = Math.max(100L, Math.round(baseline.getEstOrganicTraffic() * trafficFactor));
+            long estOrganicTraffic = baseline.getEstOrganicTraffic() <= 0L
+                    ? 0L
+                    : Math.max(100L, Math.round(baseline.getEstOrganicTraffic() * trafficFactor));
 
             double keywordFactor = 0.85 + i * 0.04 + (random.nextDouble() * 0.06 - 0.03);
-            int totalKeywords = Math.max(1, (int) Math.round(baseline.getTotalKeywords() * keywordFactor));
+            int totalKeywords = baseline.getTotalKeywords() <= 0
+                    ? 0
+                    : Math.max(1, (int) Math.round(baseline.getTotalKeywords() * keywordFactor));
 
             Integer seoScore = baseline.getSeoScore() != null
                     ? Math.clamp(baseline.getSeoScore() - (2 - i) + random.nextInt(3) - 1, 0, 100)

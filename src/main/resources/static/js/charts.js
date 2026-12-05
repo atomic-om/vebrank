@@ -3,6 +3,7 @@ const lastRendered = {
     channel: null,
     history: null,
 };
+let lastChannelLegendPos = null;
 
 function readThemeTokens() {
     const styles = getComputedStyle(document.documentElement);
@@ -13,14 +14,14 @@ function readThemeTokens() {
         textPrimary: read('--text-primary', '#0f172a'),
         textSecondary: read('--text-secondary', '#475569'),
         accent: read('--accent', '#2563eb'),
-        success: read('--success', '#059669'),
-        warning: read('--warning', '#d97706'),
+        success: read('--success', '#047857'),
+        warning: read('--warning', '#b45309'),
         danger: read('--danger', '#dc2626'),
-        purple: read('--purple', '#7c3aed'),
+        purple: read('--purple', '#6d28d9'),
     };
 }
 
-function destroyChart(canvasId) {
+export function destroyChartById(canvasId) {
     const existing = chartInstances.get(canvasId);
     if (existing) {
         existing.destroy();
@@ -35,13 +36,32 @@ function getChartConstructor() {
     return Chart;
 }
 
+export function isChartLibraryAvailable() {
+    return getChartConstructor() !== null;
+}
+
+function channelLegendPosition() {
+    return window.innerWidth < 520 ? 'bottom' : 'right';
+}
+
+function buildTooltipOptions(theme) {
+    return {
+        backgroundColor: theme.surface,
+        titleColor: theme.textPrimary,
+        bodyColor: theme.textSecondary,
+        borderColor: theme.border,
+        borderWidth: 1,
+        padding: 10,
+    };
+}
+
 export function renderChannelChart(canvas, channels = []) {
     const items = Array.isArray(channels) ? channels : [];
     lastRendered.channel = { canvas, channels: items };
     if (!canvas) {
         return false;
     }
-    destroyChart(canvas.id);
+    destroyChartById(canvas.id);
 
     const ChartCtor = getChartConstructor();
     if (items.length === 0 || !ChartCtor) {
@@ -60,6 +80,8 @@ export function renderChannelChart(canvas, channels = []) {
         theme.danger,
         '#0ea5e9',
     ];
+    const legendPos = channelLegendPosition();
+    lastChannelLegendPos = legendPos;
 
     const chart = new ChartCtor(canvas.getContext('2d'), {
         type: 'doughnut',
@@ -79,9 +101,10 @@ export function renderChannelChart(canvas, channels = []) {
             maintainAspectRatio: false,
             plugins: {
                 legend: {
-                    position: 'right',
+                    position: legendPos,
                     labels: { color: theme.textPrimary, boxWidth: 12 },
                 },
+                tooltip: buildTooltipOptions(theme),
             },
         },
     });
@@ -96,7 +119,7 @@ export function renderHistoryChart(canvas, historyPoints = []) {
     if (!canvas) {
         return false;
     }
-    destroyChart(canvas.id);
+    destroyChartById(canvas.id);
 
     const ChartCtor = getChartConstructor();
     if (items.length === 0 || !ChartCtor) {
@@ -125,6 +148,7 @@ export function renderHistoryChart(canvas, historyPoints = []) {
                     borderColor: theme.success,
                     backgroundColor: 'transparent',
                     tension: 0.25,
+                    spanGaps: true,
                     yAxisID: 'y',
                 },
                 {
@@ -133,6 +157,7 @@ export function renderHistoryChart(canvas, historyPoints = []) {
                     borderColor: theme.accent,
                     backgroundColor: 'transparent',
                     tension: 0.25,
+                    spanGaps: true,
                     yAxisID: 'y',
                 },
                 {
@@ -142,6 +167,7 @@ export function renderHistoryChart(canvas, historyPoints = []) {
                     backgroundColor: 'transparent',
                     borderDash: [5, 4],
                     tension: 0.25,
+                    spanGaps: true,
                     yAxisID: 'y1',
                 },
             ],
@@ -154,6 +180,7 @@ export function renderHistoryChart(canvas, historyPoints = []) {
                 legend: {
                     labels: { color: theme.textPrimary },
                 },
+                tooltip: buildTooltipOptions(theme),
             },
             scales: {
                 x: {
@@ -193,10 +220,26 @@ export function refreshChartsTheme() {
     }
 }
 
+export function handleChartsResize() {
+    const nextLegendPos = channelLegendPosition();
+    if (
+        lastRendered.channel
+        && lastRendered.channel.canvas?.offsetParent !== null
+        && lastChannelLegendPos !== null
+        && nextLegendPos !== lastChannelLegendPos
+    ) {
+        renderChannelChart(lastRendered.channel.canvas, lastRendered.channel.channels);
+    }
+    for (const chart of chartInstances.values()) {
+        chart.resize();
+    }
+}
+
 export function clearCharts() {
     for (const canvasId of [...chartInstances.keys()]) {
-        destroyChart(canvasId);
+        destroyChartById(canvasId);
     }
     lastRendered.channel = null;
     lastRendered.history = null;
+    lastChannelLegendPos = null;
 }

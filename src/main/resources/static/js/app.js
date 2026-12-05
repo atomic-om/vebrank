@@ -1,4 +1,5 @@
 import {
+    ApiError,
     analyzeDomain,
     clearSession,
     compareDomains,
@@ -18,7 +19,15 @@ import {
     saveSession,
     setUnauthorizedHandler,
 } from './api.js';
-import { clearCharts, refreshChartsTheme, renderChannelChart, renderHistoryChart } from './charts.js';
+import {
+    clearCharts,
+    destroyChartById,
+    handleChartsResize,
+    isChartLibraryAvailable,
+    refreshChartsTheme,
+    renderChannelChart,
+    renderHistoryChart,
+} from './charts.js';
 
 const THEME_KEY = 'vebrank_theme';
 
@@ -30,6 +39,7 @@ const state = {
     keywordTotalElements: 0,
     currentKeywords: [],
     reports: [],
+    activeHistoryReportId: null,
     analyzeRequestId: 0,
     keywordsRequestId: 0,
     watchlistRequestId: 0,
@@ -70,6 +80,7 @@ const els = {
     analyzerMetricsGrid: document.getElementById('analyzerMetricsGrid'),
     channelChartBox: document.getElementById('channelChartBox'),
     channelChartCanvas: document.getElementById('channelChartCanvas'),
+    channelOfflineFallback: document.getElementById('channelOfflineFallback'),
     channelEmptyState: document.getElementById('channelEmptyState'),
     countryBarsContainer: document.getElementById('countryBarsContainer'),
     keywordSearchInput: document.getElementById('keywordSearchInput'),
@@ -98,6 +109,7 @@ const els = {
     closeHistoryBtn: document.getElementById('closeHistoryBtn'),
     historyChartBox: document.getElementById('historyChartBox'),
     historyChartCanvas: document.getElementById('historyChartCanvas'),
+    historyOfflineFallback: document.getElementById('historyOfflineFallback'),
     historyEmptyState: document.getElementById('historyEmptyState'),
 
     compareView: document.getElementById('compareView'),
@@ -162,9 +174,11 @@ function applyTheme(theme) {
     if (normalized === 'dark') {
         document.documentElement.setAttribute('data-theme', 'dark');
         els.themeToggleBtn.textContent = 'Light Mode';
+        els.themeToggleBtn.setAttribute('aria-pressed', 'true');
     } else {
         document.documentElement.removeAttribute('data-theme');
         els.themeToggleBtn.textContent = 'Dark Mode';
+        els.themeToggleBtn.setAttribute('aria-pressed', 'false');
     }
     safeWriteStorage(THEME_KEY, normalized);
     refreshChartsTheme();
@@ -178,11 +192,19 @@ function initTheme() {
 function showToast(message, type = 'info') {
     const toast = document.createElement('div');
     toast.className = `toast toast-${type}`;
+    toast.setAttribute('role', 'status');
     toast.textContent = message;
     els.toastContainer.appendChild(toast);
     setTimeout(() => {
         toast.remove();
     }, 4000);
+}
+
+function handleActionError(err) {
+    if (err instanceof ApiError && err.status === 401) {
+        return;
+    }
+    showToast(err?.message || 'An unexpected error occurred', 'error');
 }
 
 function showAuthFeedback(message, isError = true) {
@@ -215,6 +237,7 @@ function resetWorkspaceState() {
     state.keywordTotalElements = 0;
     state.currentKeywords = [];
     state.reports = [];
+    state.activeHistoryReportId = null;
     state.analyzeRequestId += 1;
     state.keywordsRequestId += 1;
     state.watchlistRequestId += 1;
@@ -225,9 +248,13 @@ function resetWorkspaceState() {
     els.analyzerContent.classList.add('hidden');
     els.analyzerSkeleton.classList.add('hidden');
     els.analyzerEmptyState.classList.remove('hidden');
+    els.channelOfflineFallback.classList.add('hidden');
+    els.channelOfflineFallback.innerHTML = '';
     els.keywordsTableBody.innerHTML = '';
     els.watchlistContainer.innerHTML = '';
     els.historyPanel.classList.add('hidden');
+    els.historyOfflineFallback.classList.add('hidden');
+    els.historyOfflineFallback.innerHTML = '';
     els.compareResults.classList.add('hidden');
     els.compareSkeleton.classList.add('hidden');
     els.compareEmptyState.classList.remove('hidden');
@@ -240,10 +267,13 @@ function syncSessionUi(authNotice = null) {
     els.authView.classList.toggle('hidden', authed);
 
     if (authed) {
-        els.userEmailBadge.textContent = getUserEmail() || 'Signed in';
+        const email = getUserEmail() || 'Signed in';
+        els.userEmailBadge.textContent = email;
+        els.userEmailBadge.title = email;
         switchView(state.activeView);
     } else {
         els.userEmailBadge.textContent = '';
+        els.userEmailBadge.title = '';
         els.analyzerView.classList.add('hidden');
         els.watchlistView.classList.add('hidden');
         els.compareView.classList.add('hidden');
@@ -393,13 +423,72 @@ function getFilteredKeywords() {
     );
 }
 
+function renderChannelOfflineFallback(channels = []) {
+    els.channelOfflineFallback.innerHTML = `
+        <p class="offline-fallback-note">Interactive chart unavailable offline — showing channel distribution.</p>
+        <div class="country-bars">
+            ${channels.map((item) => {
+                const pct = Math.max(0, Math.min(100, Number(item.percentage || 0)));
+                return `
+                    <div class="country-row">
+                        <span class="country-code">${escapeHtml(item.channel)}</span>
+                        <div class="progress-track">
+                            <div class="progress-fill fill-accent" style="width: ${pct}%"></div>
+                        </div>
+                        <span class="country-pct">${escapeHtml(pct.toFixed(1))}%</span>
+                    </div>
+                `;
+            }).join('')}
+        </div>
+    `;
+}
+
+function renderHistoryOfflineFallback(points = []) {
+    els.historyOfflineFallback.innerHTML = `
+        <p class="offline-fallback-note">Interactive chart unavailable offline — showing snapshot history.</p>
+        <div class="table-wrap">
+            <table class="data-table">
+                <thead>
+                <tr>
+                    <th>Captured</th>
+                    <th class="num">SEO</th>
+                    <th class="num">Perf</th>
+                    <th class="num">Trust</th>
+                    <th class="num">Traffic</th>
+                </tr>
+                </thead>
+                <tbody>
+                ${points.map((pt) => {
+                    const trust = pt.domainTrust !== null && pt.domainTrust !== undefined
+                        ? Number(pt.domainTrust).toFixed(1)
+                        : 'N/A';
+                    return `
+                        <tr>
+                            <td>${escapeHtml(formatTimestamp(pt.capturedAt))}</td>
+                            <td class="num">${escapeHtml(pt.seoScore ?? 'N/A')}</td>
+                            <td class="num">${escapeHtml(pt.performanceScore ?? 'N/A')}</td>
+                            <td class="num">${escapeHtml(trust)}</td>
+                            <td class="num">${escapeHtml(formatNumber(pt.estOrganicTraffic))}</td>
+                        </tr>
+                    `;
+                }).join('')}
+                </tbody>
+            </table>
+        </div>
+    `;
+}
+
 function renderKeywordsTable() {
     const items = getFilteredKeywords();
+    const hasSearchQuery = Boolean((els.keywordSearchInput.value || '').trim());
 
     if (items.length === 0) {
+        const emptyMessage = !hasSearchQuery && state.keywordTotalElements === 0
+            ? 'No keyword rankings available for this domain.'
+            : 'No keywords match the current filter.';
         els.keywordsTableBody.innerHTML = `
             <tr>
-                <td colspan="5" class="muted">No keywords match the current filter.</td>
+                <td colspan="5" class="muted">${escapeHtml(emptyMessage)}</td>
             </tr>
         `;
     } else {
@@ -481,8 +570,10 @@ async function loadKeywordPage(page = 0) {
     if (!state.currentDomain) {
         return;
     }
-    const minPos = Number(els.minPosInput.value || 1);
-    const maxPos = Number(els.maxPosInput.value || 100);
+    const minPosRaw = els.minPosInput.value.trim();
+    const maxPosRaw = els.maxPosInput.value.trim();
+    const minPos = minPosRaw === '' ? 1 : Number(minPosRaw);
+    const maxPos = maxPosRaw === '' ? 100 : Number(maxPosRaw);
     if (!Number.isInteger(minPos) || !Number.isInteger(maxPos) || minPos < 1 || minPos > maxPos) {
         showToast('Position range must satisfy 1 <= Min Pos <= Max Pos', 'error');
         return;
@@ -533,7 +624,7 @@ async function runAnalyze(rawDomain) {
     const requestId = ++state.analyzeRequestId;
     state.keywordsRequestId += 1;
 
-    els.analyzeEmptyState.classList.add('hidden');
+    els.analyzerEmptyState.classList.add('hidden');
     els.analyzerContent.classList.add('hidden');
     els.analyzerSkeleton.classList.remove('hidden');
     setSampleChipsDisabled(true);
@@ -555,6 +646,11 @@ async function runAnalyze(rawDomain) {
             els.analyzerTimestamp.textContent = `Captured ${formatTimestamp(overview.capturedAt)}`;
 
             renderOverviewCards(overview);
+            destroyChartById(els.channelChartCanvas.id);
+            els.channelOfflineFallback.classList.add('hidden');
+            els.channelEmptyState.classList.add('hidden');
+            els.countryBarsContainer.innerHTML = '';
+            els.keywordsTableBody.innerHTML = '';
             els.analyzerContent.classList.remove('hidden');
 
             const [sources] = await Promise.all([
@@ -565,9 +661,24 @@ async function runAnalyze(rawDomain) {
                 return;
             }
 
-            const hasChannels = renderChannelChart(els.channelChartCanvas, sources?.channels);
-            els.channelChartBox.classList.toggle('hidden', !hasChannels);
-            els.channelEmptyState.classList.toggle('hidden', hasChannels);
+            const channels = sources?.channels || [];
+            if (channels.length === 0) {
+                destroyChartById(els.channelChartCanvas.id);
+                els.channelChartBox.classList.add('hidden');
+                els.channelOfflineFallback.classList.add('hidden');
+                els.channelEmptyState.classList.remove('hidden');
+            } else if (!isChartLibraryAvailable()) {
+                destroyChartById(els.channelChartCanvas.id);
+                renderChannelOfflineFallback(channels);
+                els.channelChartBox.classList.add('hidden');
+                els.channelEmptyState.classList.add('hidden');
+                els.channelOfflineFallback.classList.remove('hidden');
+            } else {
+                renderChannelChart(els.channelChartCanvas, channels);
+                els.channelChartBox.classList.remove('hidden');
+                els.channelOfflineFallback.classList.add('hidden');
+                els.channelEmptyState.classList.add('hidden');
+            }
             renderCountryBars(sources?.countries || []);
         });
     } catch (err) {
@@ -577,7 +688,7 @@ async function runAnalyze(rawDomain) {
             } else {
                 els.analyzerContent.classList.remove('hidden');
             }
-            showToast(err.message, 'error');
+            handleActionError(err);
         }
     } finally {
         if (requestId === state.analyzeRequestId) {
@@ -695,7 +806,7 @@ async function loadWatchlist() {
         renderWatchlist(reports);
     } catch (err) {
         if (requestId === state.watchlistRequestId) {
-            showToast(err.message, 'error');
+            handleActionError(err);
         }
     } finally {
         if (requestId === state.watchlistRequestId) {
@@ -729,11 +840,27 @@ async function handleWatchlistAction(event) {
                 if (requestId !== state.historyRequestId) {
                     return;
                 }
+                state.activeHistoryReportId = id;
                 els.historyDomainTitle.textContent = `${historyData.domain} — 90-Day Trend`;
                 els.historyPanel.classList.remove('hidden');
-                const hasHistory = renderHistoryChart(els.historyChartCanvas, historyData?.history);
-                els.historyChartBox.classList.toggle('hidden', !hasHistory);
-                els.historyEmptyState.classList.toggle('hidden', hasHistory);
+                const points = historyData?.history || [];
+                if (points.length === 0) {
+                    destroyChartById(els.historyChartCanvas.id);
+                    els.historyChartBox.classList.add('hidden');
+                    els.historyOfflineFallback.classList.add('hidden');
+                    els.historyEmptyState.classList.remove('hidden');
+                } else if (!isChartLibraryAvailable()) {
+                    destroyChartById(els.historyChartCanvas.id);
+                    renderHistoryOfflineFallback(points);
+                    els.historyChartBox.classList.add('hidden');
+                    els.historyEmptyState.classList.add('hidden');
+                    els.historyOfflineFallback.classList.remove('hidden');
+                } else {
+                    renderHistoryChart(els.historyChartCanvas, points);
+                    els.historyChartBox.classList.remove('hidden');
+                    els.historyOfflineFallback.classList.add('hidden');
+                    els.historyEmptyState.classList.add('hidden');
+                }
                 els.historyPanel.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
             });
         } else if (action === 'delete') {
@@ -741,12 +868,16 @@ async function handleWatchlistAction(event) {
                 await deleteReport(id);
                 state.reports = state.reports.filter((r) => String(r.id) !== String(id));
                 renderWatchlist(state.reports);
-                els.historyPanel.classList.add('hidden');
+                if (String(state.activeHistoryReportId) === String(id)) {
+                    state.activeHistoryReportId = null;
+                    destroyChartById(els.historyChartCanvas.id);
+                    els.historyPanel.classList.add('hidden');
+                }
                 showToast('Report removed from watchlist', 'info');
             });
         }
     } catch (err) {
-        showToast(err.message, 'error');
+        handleActionError(err);
     }
 }
 
@@ -908,7 +1039,7 @@ async function runCompare(rawDomains) {
     } catch (err) {
         if (requestId === state.compareRequestId) {
             els.compareEmptyState.classList.remove('hidden');
-            showToast(err.message, 'error');
+            handleActionError(err);
         }
     } finally {
         if (requestId === state.compareRequestId) {
@@ -1001,7 +1132,7 @@ function wireEvents() {
                 showToast(`${state.currentDomain} added to your watchlist`, 'success');
             });
         } catch (err) {
-            showToast(err.message, 'error');
+            handleActionError(err);
         }
     });
 
@@ -1013,7 +1144,7 @@ function wireEvents() {
         try {
             await loadKeywordPage(0);
         } catch (err) {
-            showToast(err.message, 'error');
+            handleActionError(err);
         }
     });
 
@@ -1022,7 +1153,7 @@ function wireEvents() {
             try {
                 await loadKeywordPage(state.keywordPage - 1);
             } catch (err) {
-                showToast(err.message, 'error');
+                handleActionError(err);
             }
         }
     });
@@ -1032,7 +1163,7 @@ function wireEvents() {
             try {
                 await loadKeywordPage(state.keywordPage + 1);
             } catch (err) {
-                showToast(err.message, 'error');
+                handleActionError(err);
             }
         }
     });
@@ -1055,13 +1186,23 @@ function wireEvents() {
                 showToast(`Now tracking ${created.domain}`, 'success');
             });
         } catch (err) {
-            showToast(err.message, 'error');
+            handleActionError(err);
         }
     });
 
     els.watchlistContainer.addEventListener('click', handleWatchlistAction);
     els.closeHistoryBtn.addEventListener('click', () => {
+        state.activeHistoryReportId = null;
+        destroyChartById(els.historyChartCanvas.id);
         els.historyPanel.classList.add('hidden');
+    });
+
+    let resizeTimer = null;
+    window.addEventListener('resize', () => {
+        clearTimeout(resizeTimer);
+        resizeTimer = setTimeout(() => {
+            handleChartsResize();
+        }, 120);
     });
 
     els.compareForm.addEventListener('submit', (event) => {

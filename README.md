@@ -1,44 +1,60 @@
-# Vebrank API
+<div align="center">
 
-A multi-user REST API for domain SEO and performance ranking, 24-hour snapshot caching, and user-scoped domain tracking over time.
+# 📊 Vebrank
 
----
+Domain SEO and performance tracking REST API with a built-in web dashboard.
 
-## Architecture & Engineering Highlights
+![Java 21](https://img.shields.io/badge/Java-21-ED8B00?style=for-the-badge&logo=openjdk&logoColor=white)
+![Spring Boot 4.2](https://img.shields.io/badge/Spring_Boot-4.2-6DB33F?style=for-the-badge&logo=springboot&logoColor=white)
+![MySQL 8.4](https://img.shields.io/badge/MySQL-8.4-4479A1?style=for-the-badge&logo=mysql&logoColor=white)
+![Docker](https://img.shields.io/badge/Docker-Compose-2496ED?style=for-the-badge&logo=docker&logoColor=white)
+![OpenAPI 3](https://img.shields.io/badge/OpenAPI-3.0-6BA539?style=for-the-badge&logo=openapiinitiative&logoColor=white)
 
-- **Pluggable Hybrid Metrics Provider (`DomainMetricsProvider`):** `HybridDomainMetricsProvider` (`@Primary`) delegates directly to `MockDomainMetricsProvider` when `vebrank.provider.mode=mock`, or in `hybrid` mode executes `OpenPageRankClient` and `PageSpeedClient` concurrently via `CompletableFuture` on virtual threads bounded by `vebrank.provider.timeout-ms`. Client errors and timeouts sanitize exception logs (never logging request URIs or query-string API keys) and fall back gracefully to deterministic `MockDomainMetricsProvider` baselines when API keys are omitted or upstream calls fail.
-- **Immutable Snapshot Caching & Historical Backfill:** Normalized domains (`DomainNormalizer`) map to append-only `DomainSnapshot` and `KeywordRanking` records with a 24-hour cache window (`RankingService`), force-refresh delta tracking, and deterministic 90/60/30-day historical backfill (`ReportService`) for immediate trend visualization.
-- **Security & Transaction Discipline:** Stateless JWT authentication (`JwtAuthenticationFilter`, `BCrypt` password hashing, and delegated `401` entry point via `HandlerExceptionResolver`), strict user-scoped report isolation (`user_id` ownership checks returning `404` on cross-user access), and `spring.jpa.open-in-view=false` paired with explicit `TransactionTemplate` boundaries and `JOIN FETCH` repository queries.
-
----
-
-## Tech Stack
-
-- **Language & Framework:** Java 21, Spring Boot `4.2.0` (WebMVC, Validation)
-- **Security:** Spring Security (stateless JWT), JJWT `0.12.6`, BCrypt
-- **Persistence:** Spring Data JPA / Hibernate (`open-in-view=false`), MySQL `8.4` (`mysql-connector-j`), H2 (tests)
-- **API Docs:** Springdoc OpenAPI 3 / Swagger UI (`3.2.1`)
-- **Build & Runtime:** Gradle `9.9.2`, Docker (multi-stage `eclipse-temurin:21` Alpine), Docker Compose
+</div>
 
 ---
 
-## Quick Start
+## ✨ Features
 
-### 1. Docker Compose (Recommended)
+- **Authentication:** User registration and login with stateless JWT bearer tokens.
+- **Domain Analysis:** Normalized domain lookup with 24-hour snapshot caching, paginated keyword rankings, and traffic source breakdowns.
+- **Live & Fallback Metrics:** Configurable `mock` and `hybrid` provider modes supporting Open PageRank and Google PageSpeed Insights with deterministic fallback.
+- **Domain Comparison:** Side-by-side comparison for 2–3 domains across overview metrics, shared keywords, and keyword gap opportunities.
+- **Web Dashboard & Swagger UI:** Built-in Light/Dark web UI at `/` and interactive OpenAPI documentation at `/swagger-ui.html`.
 
-Copy `.env.example` to `.env`, set a Base64-encoded 256-bit `JWT_SECRET` (for example, `openssl rand -base64 32`), and start MySQL + the API container:
+---
+
+## 🛠️ Tech Stack
+
+| Layer | Technology |
+| :--- | :--- |
+| **Backend** | Java 21, Spring Boot 4.2, Spring Security (JWT), Spring Data JPA |
+| **Database** | MySQL 8.4 (H2 for tests) |
+| **Frontend** | HTML, CSS, JavaScript, Chart.js |
+| **API Docs** | Springdoc OpenAPI 3 / Swagger UI |
+| **Deployment** | Docker, Docker Compose |
+
+---
+
+## 🚀 Quick Start
+
+### 1. Configure Environment
+
+Copy the example environment file and set your database credentials and JWT secret:
 
 ```bash
 cp .env.example .env
-# Edit .env and set JWT_SECRET
+```
+
+### 2. Run with Docker Compose
+
+Start MySQL and the application container:
+
+```bash
 docker compose up --build
 ```
 
-The API waits for the MySQL `8.4` healthcheck and listens on `http://localhost:8080`.
-
-### 2. Local Gradle
-
-Ensure a MySQL instance is running with the configured database (`DB_NAME`, `DB_USERNAME`, `DB_PASSWORD`, `JWT_SECRET`, and `JWT_EXPIRATION=86400000` loaded from your environment):
+Or run locally with Gradle against a running MySQL instance:
 
 ```bash
 # macOS / Linux
@@ -50,70 +66,49 @@ Ensure a MySQL instance is running with the configured database (`DB_NAME`, `DB_
 .\gradlew.bat bootRun
 ```
 
-### 3. Web UI & Interactive API Docs
+### 3. Open the App
 
-- **Web Dashboard:** `http://localhost:8080/` (zero-build Light/Dark UI for Auth, Domain Analyzer, Watchlist, and Compare)
-
-When `SPRINGDOC_ENABLED=true` (default):
+- **Web Dashboard:** `http://localhost:8080/`
 - **Swagger UI:** `http://localhost:8080/swagger-ui.html`
-- **OpenAPI 3 Spec (JSON):** `http://localhost:8080/v3/api-docs`
-
-Use the **Authorize** button (`bearerAuth`) in Swagger UI with a JWT obtained from `/api/v1/auth/register` or `/api/v1/auth/login`.
 
 ---
 
-## Configuration Reference
+## ⚙️ Environment Variables
 
-All defaults are configured in [`src/main/resources/application.properties`](src/main/resources/application.properties) and [`.env.example`](.env.example).
+See [`.env.example`](.env.example) for the full template, including Docker Compose MySQL container variables (`MYSQL_DATABASE`, `MYSQL_USER`, `MYSQL_PASSWORD`, `MYSQL_ROOT_PASSWORD`, `JWT_EXPIRATION`, `SPRINGDOC_ENABLED`).
 
-| Variable | Default | Description |
+| Variable | Description | Default |
 | :--- | :--- | :--- |
-| `MYSQL_DATABASE` / `DB_NAME` | `vebrank` | MySQL schema name |
-| `MYSQL_USER` / `DB_USERNAME` | `vebrank` / `root` | MySQL username |
-| `MYSQL_PASSWORD` / `DB_PASSWORD` | — | MySQL user password |
-| `MYSQL_ROOT_PASSWORD` | — | MySQL root password (Docker Compose `db` service) |
-| `JWT_SECRET` | — | Base64-encoded 256-bit+ HMAC signing secret |
-| `JWT_EXPIRATION` | `86400000` | JWT token lifetime in milliseconds |
-| `VEBRANK_PROVIDER_MODE` | `mock` | Metrics provider mode (`mock` or `hybrid`) |
-| `OPEN_PAGERANK_API_KEY` | `""` | Optional Open PageRank API key (`hybrid` mode) |
-| `PAGESPEED_API_KEY` | `""` | Optional Google PageSpeed Insights API key (`hybrid` mode) |
-| `SPRINGDOC_ENABLED` | `true` | Toggle `/v3/api-docs` and `/swagger-ui.html` |
+| `DB_URL` | MySQL JDBC connection URL (configured via `DB_NAME` locally or `SPRING_DATASOURCE_URL` in Docker) | `jdbc:mysql://localhost:3306/${DB_NAME}` |
+| `DB_USERNAME` | MySQL username | `root` |
+| `DB_PASSWORD` | MySQL password | — |
+| `JWT_SECRET` | Base64-encoded 256-bit+ HMAC signing secret | — |
+| `VEBRANK_PROVIDER_MODE` | Domain metrics provider mode (`mock` or `hybrid`) | `mock` |
+| `OPENPAGERANK_API_KEY` | Optional Open PageRank API key for `hybrid` mode (`OPEN_PAGERANK_API_KEY` in `.env.example`) | `""` |
+| `PAGESPEED_API_KEY` | Optional Google PageSpeed Insights API key for `hybrid` mode | `""` |
+| `SHOW_SQL` | Log formatted Hibernate SQL statements (`true` or `false`) | `false` |
 
 ---
 
-## API Reference
+## 📡 API Overview
 
-### Authentication (`/api/v1/auth`)
-
-| Method | Path | Auth | Description |
+| Method | Endpoint | Auth | Description |
 | :--- | :--- | :--- | :--- |
-| `POST` | `/api/v1/auth/register` | Public | Register a user account and return a JWT (`201 Created`) |
-| `POST` | `/api/v1/auth/login` | Public | Authenticate credentials and return a JWT (`200 OK`) |
-
-### Domain Ranking (`/api/v1/ranking`)
-
-| Method | Path | Auth | Description |
-| :--- | :--- | :--- | :--- |
-| `POST` | `/api/v1/ranking/analyze` | Bearer JWT | Normalize domain and return cached (< 24h) or fresh overview metrics |
-| `GET` | `/api/v1/ranking/{domain}/keywords` | Bearer JWT | Paginated keyword rankings (`minPos`, `maxPos`, `page`, `size`, `sort`) |
-| `GET` | `/api/v1/ranking/{domain}/sources` | Bearer JWT | Traffic channel and country share breakdown for latest snapshot |
-
-### Tracked Reports (`/api/v1/reports`)
-
-| Method | Path | Auth | Description |
-| :--- | :--- | :--- | :--- |
-| `POST` | `/api/v1/reports` | Bearer JWT | Create a tracked domain report with 90/60/30-day backfill (`201 Created`) |
-| `GET` | `/api/v1/reports` | Bearer JWT | List tracked domain reports for the authenticated user with metric deltas |
-| `DELETE` | `/api/v1/reports/{id}` | Bearer JWT | Delete an owned tracked domain report (`204 No Content`) |
-| `POST` | `/api/v1/reports/{id}/refresh` | Bearer JWT | Force-refresh domain snapshot bypassing the 24h cache |
-| `GET` | `/api/v1/reports/{id}/history` | Bearer JWT | Fetch historical snapshot series (`days` 7–365, default `90`) |
-| `POST` | `/api/v1/reports/compare` | Bearer JWT | Compare 2–3 domains across overview metrics, shared keywords, and gaps |
+| `POST` | `/api/v1/auth/register` | Public | Register a user account and receive a JWT |
+| `POST` | `/api/v1/auth/login` | Public | Authenticate credentials and receive a JWT |
+| `POST` | `/api/v1/ranking/analyze` | Bearer | Analyze a domain (uses 24-hour snapshot cache) |
+| `GET` | `/api/v1/ranking/{domain}/keywords` | Bearer | Paginated keyword rankings (`minPos`, `maxPos`, `page`, `size`, `sort`) |
+| `GET` | `/api/v1/ranking/{domain}/sources` | Bearer | Traffic channel and country share breakdown |
+| `POST` | `/api/v1/reports` | Bearer | Add a domain to the user's watchlist |
+| `GET` | `/api/v1/reports` | Bearer | List tracked domains with latest metric deltas |
+| `DELETE` | `/api/v1/reports/{id}` | Bearer | Remove a tracked domain from the watchlist |
+| `POST` | `/api/v1/reports/{id}/refresh` | Bearer | Force-refresh metrics for a tracked domain |
+| `GET` | `/api/v1/reports/{id}/history` | Bearer | Fetch historical snapshots (`days` 7–365, default `90`) |
+| `POST` | `/api/v1/reports/compare` | Bearer | Compare 2–3 domains and identify keyword gaps |
 
 ---
 
-## Running Tests
-
-Run the 82-test JUnit 5 & MockMvc suite (including `WebUiIntegrationTest`, `OpenApiIntegrationTest`, `AuthIntegrationTest`, `RankingIntegrationTest`, `ReportIntegrationTest`, and unit tests; uses in-memory H2 and `vebrank.provider.mode=mock`, requiring no MySQL or external network access):
+## 🧪 Running Tests
 
 ```bash
 ./gradlew test
@@ -122,3 +117,11 @@ Run the 82-test JUnit 5 & MockMvc suite (including `WebUiIntegrationTest`, `Open
 ```powershell
 .\gradlew.bat test
 ```
+
+---
+
+<div align="center">
+
+✨ Built by **[Om](https://github.com/atomic-om)**
+
+</div>

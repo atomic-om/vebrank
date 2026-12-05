@@ -18,16 +18,16 @@
                 <span class="brand-text">Vebrank</span>
             </a>
             <nav id="navTabs" class="nav-tabs hidden" role="tablist" aria-label="Primary navigation">
-                <button type="button" class="nav-tab active" role="tab" aria-selected="true" data-view="analyzer">Analyzer</button>
-                <button type="button" class="nav-tab" role="tab" aria-selected="false" data-view="watchlist">My Watchlist</button>
-                <button type="button" class="nav-tab" role="tab" aria-selected="false" data-view="compare">Compare</button>
+                <button type="button" id="tabAnalyzer" class="nav-tab active" role="tab" aria-selected="true" aria-controls="analyzerView" data-view="analyzer">Analyzer</button>
+                <button type="button" id="tabWatchlist" class="nav-tab" role="tab" aria-selected="false" aria-controls="watchlistView" data-view="watchlist">My Watchlist</button>
+                <button type="button" id="tabCompare" class="nav-tab" role="tab" aria-selected="false" aria-controls="compareView" data-view="compare">Compare</button>
             </nav>
         </div>
         <div class="topbar-actions">
             <a href="/swagger-ui.html" target="_blank" rel="noopener noreferrer" class="btn btn-ghost btn-sm">
                 API Docs
             </a>
-            <button type="button" id="themeToggleBtn" class="btn btn-outline btn-sm" aria-label="Toggle Light or Dark theme">
+            <button type="button" id="themeToggleBtn" class="btn btn-outline btn-sm" aria-label="Toggle Light or Dark theme" aria-pressed="false">
                 Dark Mode
             </button>
             <div id="userSessionBar" class="user-session hidden">
@@ -39,7 +39,7 @@
 </header>
 
 <main class="container">
-    <div id="toastContainer" class="toast-container" aria-live="polite"></div>
+    <div id="toastContainer" class="toast-container" aria-live="polite" aria-atomic="true"></div>
 
     <!-- Auth View -->
     <section id="authView" class="view auth-wrapper">
@@ -49,9 +49,9 @@
                 <p class="muted">Sign in or create an account to analyze domains, inspect keyword rankings, and track SEO performance.</p>
             </div>
 
-            <div class="auth-tabs" role="tablist">
-                <button type="button" class="auth-tab active" role="tab" aria-selected="true" data-auth-tab="login">Login</button>
-                <button type="button" class="auth-tab" role="tab" aria-selected="false" data-auth-tab="register">Register</button>
+            <div class="auth-tabs" role="tablist" aria-label="Authentication mode">
+                <button type="button" id="authTabLogin" class="auth-tab active" role="tab" aria-selected="true" aria-controls="loginForm" data-auth-tab="login">Login</button>
+                <button type="button" id="authTabRegister" class="auth-tab" role="tab" aria-selected="false" aria-controls="registerForm" data-auth-tab="register">Register</button>
             </div>
 
             <div id="authFeedback" class="alert hidden" role="alert"></div>
@@ -84,7 +84,7 @@
     </section>
 
     <!-- Domain Analyzer View -->
-    <section id="analyzerView" class="view hidden">
+    <section id="analyzerView" class="view hidden" role="tabpanel" aria-labelledby="tabAnalyzer">
         <div class="card section-card">
             <div class="section-header">
                 <div>
@@ -93,7 +93,7 @@
                 </div>
             </div>
             <form id="analyzeForm" class="inline-form">
-                <input id="analyzeDomainInput" type="text" placeholder="e.g. stripe.com or https://www.github.com" required maxlength="512">
+                <input id="analyzeDomainInput" type="text" aria-label="Domain to analyze" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="e.g. stripe.com or https://www.github.com" required maxlength="512">
                 <button type="submit" id="analyzeSubmitBtn" class="btn btn-primary">Analyze Domain</button>
             </form>
             <div class="chip-row">
@@ -112,7 +112,7 @@
                 <div class="card skeleton-card"><div class="skeleton skeleton-line sm"></div><div class="skeleton skeleton-line lg"></div><div class="skeleton skeleton-line md"></div></div>
                 <div class="card skeleton-card"><div class="skeleton skeleton-line sm"></div><div class="skeleton skeleton-line lg"></div><div class="skeleton skeleton-line md"></div></div>
             </div>
-            <div class="charts-grid" style="margin-top: 1rem;">
+            <div class="charts-grid">
                 <div class="card skeleton-card"><div class="skeleton skeleton-box"></div></div>
                 <div class="card skeleton-card"><div class="skeleton skeleton-box"></div></div>
             </div>
@@ -138,8 +138,9 @@
                 <div class="card chart-card">
                     <h3>Traffic Channels</h3>
                     <div id="channelChartBox" class="chart-box">
-                        <canvas id="channelChartCanvas"></canvas>
+                        <canvas id="channelChartCanvas" aria-label="Traffic channel distribution chart"></canvas>
                     </div>
+                    <div id="channelOfflineFallback" class="hidden"></div>
                     <p id="channelEmptyState" class="muted text-sm hidden">No traffic channel breakdown available.</p>
                 </div>
                 <div class="card chart-card">
@@ -155,12 +156,12 @@
                         <p id="keywordsPaginationInfo" class="muted text-sm">—</p>
                     </div>
                     <div class="keyword-toolbar">
-                        <input id="keywordSearchInput" type="search" class="search-input" placeholder="Filter visible keywords...">
+                        <input id="keywordSearchInput" type="search" class="search-input" aria-label="Filter visible keywords" autocomplete="off" placeholder="Filter visible keywords...">
                         <button type="button" id="exportCsvBtn" class="btn btn-outline btn-sm">Export CSV</button>
                     </div>
                 </div>
 
-                <form id="keywordsFilterForm" class="filter-bar">
+                <form id="keywordsFilterForm" class="filter-bar" novalidate>
                     <label class="inline-field">
                         <span>Min Pos</span>
                         <input id="minPosInput" type="number" min="1" max="100" value="1">
@@ -214,7 +215,7 @@
     </section>
 
     <!-- My Watchlist View -->
-    <section id="watchlistView" class="view hidden">
+    <section id="watchlistView" class="view hidden" role="tabpanel" aria-labelledby="tabWatchlist">
         <div class="card section-card">
             <div class="section-header">
                 <div>
@@ -223,8 +224,8 @@
                 </div>
             </div>
             <form id="createReportForm" class="inline-form wrap">
-                <input id="reportDomainInput" type="text" placeholder="Domain (e.g. cloudflare.com)" required maxlength="512">
-                <input id="reportLabelInput" type="text" placeholder="Optional label (e.g. Core Competitor)" maxlength="100">
+                <input id="reportDomainInput" type="text" aria-label="Domain to track" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="Domain (e.g. cloudflare.com)" required maxlength="512">
+                <input id="reportLabelInput" type="text" aria-label="Optional report label" autocomplete="off" placeholder="Optional label (e.g. Core Competitor)" maxlength="100">
                 <button type="submit" id="createReportBtn" class="btn btn-primary">Add to Watchlist</button>
             </form>
         </div>
@@ -245,14 +246,15 @@
                 <button type="button" id="closeHistoryBtn" class="btn btn-outline btn-sm">Close</button>
             </div>
             <div id="historyChartBox" class="chart-box chart-box-lg">
-                <canvas id="historyChartCanvas"></canvas>
+                <canvas id="historyChartCanvas" aria-label="90-day domain ranking history chart"></canvas>
             </div>
+            <div id="historyOfflineFallback" class="hidden"></div>
             <p id="historyEmptyState" class="muted text-sm hidden">No historical snapshots available yet.</p>
         </div>
     </section>
 
     <!-- Compare Domains View -->
-    <section id="compareView" class="view hidden">
+    <section id="compareView" class="view hidden" role="tabpanel" aria-labelledby="tabCompare">
         <div class="card section-card">
             <div class="section-header">
                 <div>
@@ -261,9 +263,9 @@
                 </div>
             </div>
             <form id="compareForm" class="compare-form">
-                <input id="compareDomain1" type="text" placeholder="Primary domain (e.g. stripe.com)" required maxlength="512">
-                <input id="compareDomain2" type="text" placeholder="Competitor 1 (e.g. adyen.com)" required maxlength="512">
-                <input id="compareDomain3" type="text" placeholder="Competitor 2 (optional)" maxlength="512">
+                <input id="compareDomain1" type="text" aria-label="Primary domain" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="Primary domain (e.g. stripe.com)" required maxlength="512">
+                <input id="compareDomain2" type="text" aria-label="Competitor 1 domain" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="Competitor 1 (e.g. adyen.com)" required maxlength="512">
+                <input id="compareDomain3" type="text" aria-label="Competitor 2 domain (optional)" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="Competitor 2 (optional)" maxlength="512">
                 <button type="submit" id="compareSubmitBtn" class="btn btn-primary">Compare</button>
             </form>
             <div class="chip-row">
@@ -325,5 +327,10 @@
         </div>
     </section>
 </main>
+<footer class="app-footer">
+    <span>Vebrank</span>
+    <span aria-hidden="true">&middot;</span>
+    <a href="/swagger-ui.html" target="_blank" rel="noopener noreferrer">OpenAPI Docs</a>
+</footer>
 </body>
 </html>
